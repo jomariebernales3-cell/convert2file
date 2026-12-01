@@ -405,7 +405,13 @@
   .profile-projects-grid { grid-template-columns: 1fr; }
   .profile-certificates-grid { grid-template-columns: 1fr; }
   .profile-card { padding: 18px; }
-  .profile-certificate-preview { width: calc(100% + 36px); margin: -18px -18px 18px; }
+  .profile-certificate-preview {
+    width: min(100%, 280px);
+    aspect-ratio: 1.5;
+    margin: 0 auto 16px;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
