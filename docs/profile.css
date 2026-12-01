@@ -277,8 +277,6 @@
 .profile-tag-list { gap: 7px; }
 .profile-tag-list span { min-height: 27px; font-size: 11px; }
 
-.profile-skill-tile-card { align-self: start; }
-
 .profile-skill-tile-list {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
