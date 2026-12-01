@@ -285,30 +285,40 @@
 
 .profile-certificates-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 13px;
 }
 
 .profile-certificate-card {
   display: flex;
-  flex-direction: column;
-  align-items: flex-start;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 17px 18px;
 }
 
-.profile-certificate-preview {
-  width: calc(100% + 42px);
-  aspect-ratio: 1.35;
-  margin: -21px -21px 18px;
-  overflow: hidden;
-  border-bottom: 1px solid var(--line);
-  background: #fff;
+.profile-certificate-info { min-width: 0; }
+.profile-certificate-info h4 { margin: 0 0 5px; font-size: 15px; line-height: 1.35; }
+.profile-certificate-info p { margin: 0; color: var(--muted); font-size: 13px; }
+.profile-certificate-link {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 9px 12px;
+  border: 1px solid rgba(131,234,212,.3);
+  border-radius: 9px;
+  background: rgba(131,234,212,.11);
+  color: #c6f6e9;
+  font-size: 12px;
+  font-weight: 750;
+  text-decoration: none;
 }
 
-.profile-certificate-preview iframe { display: block; width: 100%; height: 100%; border: 0; }
-.profile-certificate-card .profile-project-type { margin: 0 0 12px; }
-.profile-certificate-card h4 { min-height: 2.8em; margin-bottom: 17px; }
-.profile-certificate-card a { margin-top: auto; color: #d7fff4; font-size: 13px; font-weight: 700; text-decoration-thickness: 1px; text-underline-offset: 3px; }
-.profile-certificate-card a:focus-visible { outline: 2px solid var(--aqua); outline-offset: 4px; }
+.profile-certificate-link:hover { background: rgba(131,234,212,.2); }
+.profile-certificate-link svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.5; }
+.profile-certificate-link:focus-visible { outline: 2px solid var(--aqua); outline-offset: 3px; }
 
 .profile-project-card { display: flex; flex-direction: column; }
 
@@ -405,13 +415,8 @@
   .profile-projects-grid { grid-template-columns: 1fr; }
   .profile-certificates-grid { grid-template-columns: 1fr; }
   .profile-card { padding: 18px; }
-  .profile-certificate-preview {
-    width: min(100%, 280px);
-    aspect-ratio: 1.5;
-    margin: 0 auto 16px;
-    border: 1px solid var(--line);
-    border-radius: 10px;
-  }
+  .profile-certificate-card { align-items: flex-start; flex-direction: column; }
+  .profile-certificate-link { align-self: flex-start; }
 }
 
 @media (prefers-reduced-motion: reduce) {
