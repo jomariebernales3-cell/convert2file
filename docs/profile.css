@@ -277,6 +277,30 @@
 .profile-tag-list { gap: 7px; }
 .profile-tag-list span { min-height: 27px; font-size: 11px; }
 
+.profile-skill-tile-card { align-self: start; }
+
+.profile-skill-tile-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.profile-skill-tile-list span {
+  display: flex;
+  min-height: 42px;
+  align-items: center;
+  justify-content: center;
+  padding: 8px 10px;
+  border: 1px solid rgba(131,234,212,.22);
+  border-radius: 10px;
+  background: rgba(255,255,255,.035);
+  color: #e8f7f4;
+  font-size: 12px;
+  line-height: 1.35;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
 .profile-projects-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
