@@ -652,3 +652,20 @@ dialog.modal-backdrop[open]{animation:modal-enter 150ms ease both}
   #report-dialog .report-status-segments{grid-template-columns:repeat(2,minmax(0,1fr))}
 }
 @media(prefers-reduced-motion:reduce){#report-dialog .report-spinner{animation:none}}
+
+/* Keep the sidebar frame fixed and limit all menu scrolling to its link list. */
+.sidebar{box-sizing:border-box;min-width:0;overflow:hidden}
+.sidebar>.brand,.sidebar>.sidebar-nav,.sidebar>.sidebar-foot{box-sizing:border-box;min-width:0;max-width:100%}
+.sidebar>.brand,.sidebar>.sidebar-foot{flex:none}
+.sidebar>.sidebar-foot{margin-top:auto}
+.sidebar .sidebar-nav{width:100%;min-width:0;max-width:100%;min-height:0;flex:1 1 auto;overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:var(--muted) transparent}
+.sidebar .sidebar-nav::-webkit-scrollbar{width:6px;height:6px}
+.sidebar .sidebar-nav::-webkit-scrollbar-track{background:transparent}
+.sidebar .sidebar-nav::-webkit-scrollbar-thumb{border-radius:999px;background:var(--muted)}
+.sidebar .sidebar-nav::-webkit-scrollbar-button{display:none;width:0;height:0}
+.sidebar .sidebar-nav>.nav-group{box-sizing:border-box;width:100%;min-width:0;max-width:100%}
+.sidebar .sidebar-nav .nav{box-sizing:border-box;min-width:0;max-width:100%}
+.app.sidebar-collapsed .sidebar .sidebar-nav{padding-right:0;padding-left:0}
+.app.sidebar-collapsed .sidebar .sidebar-nav .nav{width:100%;max-width:54px;margin-right:auto;margin-left:auto}
+#portal.mobile-sidebar-open .sidebar{overflow:hidden}
+#portal.mobile-sidebar-open .sidebar .sidebar-nav{width:100%;min-width:0;min-height:0;flex:1 1 auto;overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain}
