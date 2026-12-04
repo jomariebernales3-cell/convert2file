@@ -537,11 +537,11 @@ dialog.modal-backdrop[open]{animation:modal-enter 150ms ease both}
 .chart-column{position:relative;display:flex;flex:1;min-width:0;height:100%;align-items:flex-end;justify-content:center;outline-offset:2px}
 .chart-bar{position:absolute;bottom:24px;width:min(62%,34px);height:var(--bar-height);max-height:calc(100% - 46px);min-height:3px;border-radius:7px 7px 2px 2px;background:var(--chart-bar);animation:chart-rise 300ms ease-out both;transform-origin:bottom}
 .chart-column.is-today .chart-bar{background:var(--accent)}
-.chart-value{position:absolute;bottom:calc(24px + var(--bar-height));z-index:1;transform:translateY(-4px);color:var(--text);font-size:11px;font-weight:700;font-variant-numeric:tabular-nums}
+.chart-value{position:absolute;bottom:calc(24px + var(--bar-height));z-index:1;transform:translateY(-7px);color:var(--text);font-size:11px;font-weight:700;font-variant-numeric:tabular-nums}
 .chart-column:not(.is-today) .chart-value{color:var(--muted)}
 .chart-value.is-zero{color:var(--chart-zero);font-weight:400}
-.chart-day{position:absolute;right:0;bottom:0;left:0;display:grid;justify-items:center;color:var(--muted);font-size:10px;line-height:14px}
-.chart-day small{font-size:10px;font-weight:800;color:var(--text)}
+.chart-day{position:absolute;right:0;bottom:-6px;left:0;display:grid;justify-items:center;row-gap:3px;color:var(--muted);font-size:10px;line-height:14px}
+.chart-day small{font-size:10px;font-weight:800;line-height:12px;color:var(--text)}
 .chart-column.is-today .chart-day{color:var(--text);font-weight:700}
 .chart-empty{grid-column:1 / -1}
 @keyframes chart-rise{from{transform:scaleY(.05)}to{transform:scaleY(1)}}
