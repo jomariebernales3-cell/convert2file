@@ -18,6 +18,39 @@ const statusText = (value) => ({
 }[value] ?? value);
 const badge = (value) => `<span class="pill ${esc(value)}">${esc(statusText(value))}</span>`;
 
+function relativeTime(value) {
+  if (!value) return '—';
+  const seconds = Math.max(0, Math.floor((Date.now() - new Date(value).getTime()) / 1000));
+  if (seconds < 60) return 'just now';
+  const minutes = Math.floor(seconds / 60);
+  if (minutes < 60) return `${minutes}m ago`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours}h ago`;
+  const days = Math.floor(hours / 24);
+  return days < 30 ? `${days}d ago` : shortDate(value);
+}
+
+function updateDashboardTimestamp() {
+  const value = dashboardUpdatedAt ? `Updated ${relativeTime(dashboardUpdatedAt)}` : 'Not updated yet';
+  ['#last-updated', '#mobile-last-updated'].forEach((selector) => {
+    const node = $(selector);
+    if (node) node.textContent = value;
+  });
+}
+
+function setDashboardLoading(loading) {
+  $('#page-dashboard').setAttribute('aria-busy', String(loading));
+  $('#signup-chart').setAttribute('aria-busy', String(loading));
+  $$('.stat strong').forEach((node) => node.classList.toggle('skeleton', loading));
+  ['#refresh', '#mobile-refresh'].forEach((selector) => {
+    const button = $(selector);
+    if (!button) return;
+    button.disabled = loading;
+    button.classList.toggle('is-refreshing', loading);
+    button.setAttribute('aria-busy', String(loading));
+  });
+}
+
 function showAdminModal(dialog, focusTarget = null, returnTarget = document.activeElement) {
   modalReturnFocus.set(dialog, returnTarget);
   dialog.showModal();
@@ -104,6 +137,7 @@ let appInfoSheetItem = null;
 let appInfoSheetCloseTimer = null;
 let reportRealtimeChannel = null;
 let reportRefreshTimer = null;
+let dashboardUpdatedAt = null;
 const featureDefinitions = [
   ['offline_ai', 'AI assistant', 'Show the offline AI chat'],
   ['quiz_generator', 'Quiz generator', 'Allow quiz creation'],
@@ -233,6 +267,8 @@ async function refreshProblemReports() {
     reports = await queryProblemReports();
     drawReports();
     drawDashboard();
+    dashboardUpdatedAt = new Date();
+    updateDashboardTimestamp();
   } catch (error) {
     notice(`Could not update reports: ${error.message}`, true);
   }
@@ -240,7 +276,7 @@ async function refreshProblemReports() {
 
 async function refreshData() {
   if (!actor) return;
-  $('#refresh').disabled = true;
+  setDashboardLoading(true);
   try {
     const { data: selfProfile, error: selfError } = await client.from('profiles')
       .select('account_status').eq('id', actor.id).maybeSingle();
@@ -282,21 +318,54 @@ async function refreshData() {
       ? await queryRows('admin_users', 'user_id,role,created_by,created_at')
       : [];
     drawDashboard(); drawUsers(); drawReports(); drawTeam(); populateAuditFilters(); drawAudit(); drawAnnouncements(); drawAppControl(); drawAppInfo();
+    dashboardUpdatedAt = new Date();
+    updateDashboardTimestamp();
     notice('Data refreshed.');
   } catch (error) {
     notice(`Could not load portal data: ${error.message}`, true);
-  } finally { $('#refresh').disabled = false; }
+    $$('.stat strong').forEach((node) => { node.classList.remove('skeleton'); node.textContent = '—'; });
+    $$('.stat-caption').forEach((node) => { node.textContent = 'Couldn’t load'; node.classList.add('stat-error'); });
+    $('#signup-chart').innerHTML = '<p class="empty chart-empty">Couldn’t load signup activity.</p>';
+    $('#signup-chart').setAttribute('aria-busy', 'false');
+    $('#latest-reports').innerHTML = '<p class="empty">Couldn’t load bug reports.</p>';
+    $('#recent-activity').innerHTML = '<p class="empty">Couldn’t load recent activity.</p>';
+  } finally { setDashboardLoading(false); }
 }
 
 function drawDashboard() {
   const now = new Date();
-  const week = new Date(now.getTime() - 7 * 86400000);
-  const newUsers = users.filter((u) => new Date(u.created_at) >= week);
+  const weekStart = new Date(now); weekStart.setHours(0, 0, 0, 0); weekStart.setDate(weekStart.getDate() - 6);
+  const priorWeekStart = new Date(weekStart); priorWeekStart.setDate(priorWeekStart.getDate() - 7);
+  const newUsers = users.filter((u) => new Date(u.created_at) >= weekStart && new Date(u.created_at) <= now);
+  const previousWeekUsers = users.filter((u) => {
+    const created = new Date(u.created_at);
+    return created >= priorWeekStart && created < weekStart;
+  });
   const openReports = reports.filter((r) => r.status !== 'resolved');
-  $('#stat-users').textContent = users.length;
-  $('#stat-new').textContent = newUsers.length;
-  $('#stat-open').textContent = openReports.length;
-  $('#stat-suspended').textContent = users.filter((u) => u.account_status === 'suspended').length;
+  const suspendedUsers = users.filter((u) => u.account_status === 'suspended');
+  const values = { users: users.length, new: newUsers.length, open: openReports.length, suspended: suspendedUsers.length };
+  [['#stat-users', values.users], ['#stat-new', values.new], ['#stat-open', values.open], ['#stat-suspended', values.suspended]].forEach(([selector, value]) => {
+    const node = $(selector);
+    node.textContent = String(value);
+    node.classList.remove('skeleton');
+    node.setAttribute('aria-label', String(value));
+  });
+  const comparison = previousWeekUsers.length
+    ? (newUsers.length === previousWeekUsers.length ? 'Same as last week' : `${newUsers.length > previousWeekUsers.length ? '+' : ''}${newUsers.length - previousWeekUsers.length} vs last week`)
+    : 'Last 7 days';
+  $('#stat-users-caption').textContent = 'All time';
+  $('#stat-new-caption').textContent = comparison;
+  $('#stat-open-caption').textContent = openReports.length ? 'Need attention' : 'All clear';
+  $('#stat-suspended-caption').textContent = suspendedUsers.length ? 'Currently suspended' : 'None right now';
+  $$('.stat-caption').forEach((node) => node.classList.remove('stat-error'));
+  $('#stat-open').classList.toggle('stat-warning', openReports.length > 0);
+  $('#stat-suspended').classList.toggle('stat-danger', suspendedUsers.length > 0);
+  $('#stat-open-caption').classList.toggle('stat-warning-text', openReports.length > 0);
+  $('#stat-suspended-caption').classList.toggle('stat-danger-text', suspendedUsers.length > 0);
+  const openBadge = $('#reports-badge-dashboard');
+  openBadge.hidden = openReports.length === 0;
+  openBadge.textContent = openReports.length > 99 ? '99+' : String(openReports.length);
+  openBadge.setAttribute('aria-label', `${openReports.length} open report${openReports.length === 1 ? '' : 's'}`);
 
   const days = Array.from({ length: 7 }, (_, i) => {
     const day = new Date(); day.setHours(0, 0, 0, 0); day.setDate(day.getDate() - (6 - i));
@@ -306,17 +375,56 @@ function drawDashboard() {
     const created = new Date(u.created_at); created.setHours(0, 0, 0, 0);
     const match = days.find((d) => d.date.getTime() === created.getTime()); if (match) match.count++;
   });
-  const max = Math.max(1, ...days.map((d) => d.count));
-  $('#signup-chart').innerHTML = days.map((d) => `<div class="bar" title="${d.count} signups" style="height:${Math.max(8, d.count / max * 130)}px"><span>${esc(d.label)}</span></div>`).join('');
-  $('#latest-reports').innerHTML = reports.slice(0, 5).map((r) => `<div class="row"><div><b>${esc(r.area.replaceAll('_', ' '))}</b><small>${esc(r.description.slice(0, 90))}${r.description.length > 90 ? '…' : ''}</small></div>${badge(r.status)}</div>`).join('') || '<p class="empty">No reports yet.</p>';
+  const highest = Math.max(0, ...days.map((d) => d.count));
+  const raw = Math.max(5, highest + 1);
+  const magnitude = 10 ** Math.floor(Math.log10(raw));
+  const normalized = raw / magnitude;
+  const ceiling = normalized <= 1 ? 1 : normalized <= 2 ? 2 : normalized <= 5 ? 5 : 10;
+  const chartMax = ceiling * magnitude;
+  const ticks = [chartMax, Math.round(chartMax * 2 / 3), Math.round(chartMax / 3), 0];
+  const chartDays = days.map((d) => {
+    const today = d.date.toDateString() === new Date().toDateString();
+    const title = `${d.date.toLocaleDateString(undefined, { weekday: 'short', day: '2-digit', month: 'short' })}: ${d.count} signup${d.count === 1 ? '' : 's'}`;
+    const height = d.count ? `${Math.max(4, d.count / chartMax * 70)}%` : '3px';
+    return `<div class="chart-column ${today ? 'is-today' : ''}" tabindex="0" role="img" aria-label="${esc(title)}" title="${esc(title)}"><span class="chart-value ${d.count ? '' : 'is-zero'}">${d.count || '0'}</span><span class="chart-bar" style="--bar-height:${height}"></span><span class="chart-day">${esc(d.label)}${today ? `<small>${d.date.getDate()}</small>` : ''}</span></div>`;
+  }).join('');
+  const gridlines = ticks.map((tick, index) => `<span class="chart-gridline" style="--grid-position:${index * 28}%"></span><span class="chart-y-label" style="--grid-position:${index * 28}%">${tick}</span>`).join('');
+  const plotLines = ticks.map((_, index) => `<span class="chart-gridline" aria-hidden="true" style="--grid-position:${index * 28}%"></span>`).join('');
+  $('#signup-chart').innerHTML = `<div class="chart-axis" aria-hidden="true">${gridlines}</div><div class="chart-plot">${plotLines}<div class="chart-columns">${chartDays}</div></div>`;
+  $('#signup-chart').setAttribute('aria-busy', 'false');
+
+  const latest = [...reports].sort((a, b) => new Date(b.created_at) - new Date(a.created_at)).slice(0, 5);
+  $('#latest-reports').innerHTML = latest.map((r) => {
+    const area = String(r.area || 'other').replaceAll('_', ' ');
+    const reporter = r.reporter_email || users.find((u) => u.id === r.user_id)?.display_name || 'Guest';
+    return `<button type="button" class="dashboard-report-row" data-report="${esc(r.id)}" aria-label="Open ${esc(area)} report, ${esc(relativeTime(r.created_at))}"><span class="dashboard-report-copy"><span class="dashboard-report-title"><b>${esc(reporter)}</b><small class="dashboard-report-category">${esc(area)}</small></span><span class="dashboard-report-message">${esc(r.description || 'No message provided')}</span><small class="dashboard-report-time">${esc(relativeTime(r.created_at))}</small></span>${badge(r.status)}</button>`;
+  }).join('') || '<div class="empty dashboard-empty"><b>No bug reports yet</b><span>New reports from users will appear here.</span></div>';
+  drawRecentActivity();
+}
+
+function drawRecentActivity() {
+  const entries = [...auditEntries].sort((a, b) => new Date(b.created_at) - new Date(a.created_at)).slice(0, 5);
+  $('#recent-activity').innerHTML = entries.map((entry) => {
+    const user = users.find((item) => item.id === entry.actor_id);
+    const actorName = user?.display_name || user?.email || 'System';
+    const action = String(entry.action || 'updated').replace(/[._]+/g, ' ').replace(/\s+/g, ' ').trim();
+    const targetType = String(entry.target_type || '').replace(/[._]+/g, ' ').trim();
+    const target = targetType ? ` · ${targetType}` : '';
+    const glyph = /delete|remove/i.test(entry.action) ? '×' : /suspend|disable/i.test(entry.action) ? '!' : /create|add|invite/i.test(entry.action) ? '+' : '↻';
+    return `<div class="activity-row"><span class="activity-icon" aria-hidden="true">${glyph}</span><p><strong>${esc(actorName)}</strong> ${esc(action)}${esc(target)}</p><time datetime="${esc(entry.created_at)}" title="${esc(date(entry.created_at))}">${esc(relativeTime(entry.created_at))}</time></div>`;
+  }).join('') || '<div class="empty dashboard-empty"><b>No activity yet.</b></div>';
 }
 
 function drawUsers() {
   const q = $('#user-search').value.trim().toLowerCase();
   const status = $('#user-status').value;
   $$('#user-status-pills [data-status]').forEach((button) => button.classList.toggle('active', button.dataset.status === status));
-  const matches = users.filter((u) => (!status || u.account_status === status) &&
-    `${u.display_name} ${u.email}`.toLowerCase().includes(q));
+  const matches = users.filter((u) => {
+    const statusMatch = !status || (status === 'new_7_days'
+      ? new Date(u.created_at) >= new Date(Date.now() - 7 * 86400000)
+      : u.account_status === status);
+    return statusMatch && `${u.display_name} ${u.email}`.toLowerCase().includes(q);
+  });
   $('#users-body').innerHTML = matches.map((u) => `<tr class="clickable" tabindex="0" data-user="${esc(u.id)}"><td><b>${esc(u.display_name || 'Unnamed account')}</b></td><td>${esc(u.email)}</td><td>${badge(u.account_status)}</td><td>${esc(shortDate(u.created_at))}</td><td>${esc(date(u.last_seen_at))}</td></tr>`).join('') || '<tr><td colspan="5" class="empty">No accounts found.</td></tr>';
   $('#users-cards').innerHTML = matches.map((u) => `<button type="button" class="mobile-data-card" data-user="${esc(u.id)}"><span class="mobile-card-main"><b>${esc(u.display_name || 'Unnamed account')}</b><span class="mobile-card-chevron" aria-hidden="true">›</span></span><span class="mobile-card-sub">${esc(u.email)}</span><span class="mobile-card-meta">${badge(u.account_status)} <span>Joined ${esc(shortDate(u.created_at))}</span></span></button>`).join('') || '<p class="empty mobile-empty">No accounts found.</p>';
 }
@@ -382,7 +490,7 @@ function drawReports() {
   }
   const status = $('#report-status').value;
   $$('#report-status-pills [data-status]').forEach((button) => button.classList.toggle('active', button.dataset.status === status));
-  const matches = reports.filter((r) => !status || r.status === status);
+  const matches = reports.filter((r) => !status || (status === 'open' ? r.status !== 'resolved' : r.status === status));
   const allSelected = matches.length > 0 && matches.every((r) => selectedReportIds.has(r.id));
   $('#reports-body').innerHTML = matches.map((r) => `<tr class="clickable" tabindex="0" data-report="${esc(r.id)}"><td><input class="report-select" type="checkbox" data-report-select="${esc(r.id)}" aria-label="Select report" ${selectedReportIds.has(r.id) ? 'checked' : ''}></td><td><b>${esc(r.area.replaceAll('_', ' '))}</b><small>${esc(r.description.slice(0, 90))}${r.description.length > 90 ? '…' : ''}</small></td><td>${esc(r.reporter_email || users.find((u) => u.id === r.user_id)?.email || 'Guest')}<small>${esc(r.app_version || 'App version unknown')} · ${esc(r.platform || r.device_info || 'Device not provided')}</small></td><td>${esc(shortDate(r.created_at))}</td><td>${badge(r.status)}</td></tr>`).join('') || '<tr><td colspan="5" class="empty">No reports found.</td></tr>';
   $('#reports-cards').innerHTML = matches.map((r) => `<article class="mobile-data-card report-card" data-report-card="${esc(r.id)}"><label class="report-card-check"><input class="report-select" type="checkbox" data-report-select="${esc(r.id)}" aria-label="Select report" ${selectedReportIds.has(r.id) ? 'checked' : ''}></label><button class="report-card-open" type="button" data-report="${esc(r.id)}"><span class="mobile-card-main"><b>${esc(r.area.replaceAll('_', ' '))}</b>${badge(r.status)}</span><span class="mobile-card-sub">${esc(r.description.slice(0, 120))}${r.description.length > 120 ? '…' : ''}</span><span class="mobile-card-sub">${esc(r.reporter_email || users.find((u) => u.id === r.user_id)?.email || 'Guest')}</span><span class="mobile-card-meta">${esc(r.app_version || 'App version unknown')} · ${esc(shortDate(r.created_at))}</span><span class="mobile-card-chevron" aria-hidden="true">Open report ›</span></button></article>`).join('') || '<p class="empty mobile-empty">No reports found.</p>';
@@ -1040,7 +1148,25 @@ async function init() {
   });
   $('#signout').addEventListener('click', async () => { await client.auth.signOut(); actor = account = null; role = null; showLogin(); });
   $('#refresh').addEventListener('click', refreshData);
+  window.setInterval(updateDashboardTimestamp, 30000);
   $('#mobile-refresh').addEventListener('click', refreshData);
+  $('#page-dashboard').addEventListener('click', (event) => {
+    const report = event.target.closest('[data-report]');
+    if (report) { openReport(report.dataset.report, report); return; }
+    const target = event.target.closest('[data-dashboard-target]');
+    if (!target) return;
+    const destination = target.dataset.dashboardTarget;
+    if (destination === 'reports' || destination === 'open-reports') {
+      $('#report-status').value = destination === 'open-reports' ? 'open' : '';
+      drawReports();
+      showPage('reports');
+    } else {
+      $('#user-search').value = '';
+      $('#user-status').value = destination === 'new-users' ? 'new_7_days' : destination === 'suspended-users' ? 'suspended' : '';
+      drawUsers();
+      showPage('users');
+    }
+  });
   $$('.nav').forEach((node) => node.addEventListener('click', () => {
     showPage(node.dataset.page);
     if (window.matchMedia('(max-width: 899px)').matches) setMobileSidebarOpen(false);
