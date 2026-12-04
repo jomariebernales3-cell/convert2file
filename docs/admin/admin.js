@@ -5,6 +5,9 @@ const $ = (selector) => document.querySelector(selector);
 const $$ = (selector) => [...document.querySelectorAll(selector)];
 const date = (value) => value ? new Date(value).toLocaleString() : '—';
 const shortDate = (value) => value ? new Date(value).toLocaleDateString() : '—';
+const modalReturnFocus = new WeakMap();
+let confirmDialogResolve = null;
+let appInfoSheetTrigger = null;
 const esc = (value) => String(value ?? '').replace(/[&<>"']/g, (c) => ({
   '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
 }[c]));
@@ -14,6 +17,66 @@ const statusText = (value) => ({
   in_progress: 'In progress',
 }[value] ?? value);
 const badge = (value) => `<span class="pill ${esc(value)}">${esc(statusText(value))}</span>`;
+
+function showAdminModal(dialog, focusTarget = null, returnTarget = document.activeElement) {
+  modalReturnFocus.set(dialog, returnTarget);
+  dialog.showModal();
+  requestAnimationFrame(() => {
+    const target = typeof focusTarget === 'string' ? dialog.querySelector(focusTarget) : focusTarget;
+    const first = target || dialog.querySelector('button:not(:disabled),input:not(:disabled),select:not(:disabled),textarea:not(:disabled),[tabindex="0"]');
+    first?.focus({ preventScroll: true });
+  });
+}
+
+function closeAdminModal(dialog) {
+  if (dialog?.dataset.saving === 'true' || !dialog?.open) return false;
+  dialog.close();
+  return true;
+}
+
+function confirmAdminAction({ title, message, confirmLabel = 'Confirm' }) {
+  const dialog = $('#confirm-dialog');
+  $('#confirm-dialog-title').textContent = title;
+  $('#confirm-dialog-message').textContent = message;
+  $('#confirm-dialog-accept').textContent = confirmLabel;
+  return new Promise((resolve) => {
+    confirmDialogResolve = resolve;
+    showAdminModal(dialog, '#confirm-dialog-cancel');
+  });
+}
+
+function setupAdminDialogs() {
+  document.querySelectorAll('dialog.modal').forEach((dialog) => {
+    dialog.addEventListener('cancel', (event) => {
+      if (dialog.dataset.saving === 'true') event.preventDefault();
+    });
+    dialog.addEventListener('click', (event) => {
+      if (event.target !== dialog || dialog.dataset.saving === 'true') return;
+      const bounds = dialog.getBoundingClientRect();
+      if (event.clientX < bounds.left || event.clientX > bounds.right || event.clientY < bounds.top || event.clientY > bounds.bottom) closeAdminModal(dialog);
+    });
+    dialog.addEventListener('close', () => {
+      const opener = modalReturnFocus.get(dialog);
+      if (opener?.isConnected) opener.focus({ preventScroll: true });
+      modalReturnFocus.delete(dialog);
+      if (dialog.id === 'confirm-dialog' && confirmDialogResolve) {
+        confirmDialogResolve(false);
+        confirmDialogResolve = null;
+      }
+    });
+  });
+  $('#confirm-dialog-cancel').addEventListener('click', () => closeAdminModal($('#confirm-dialog')));
+  $('#confirm-dialog-accept').addEventListener('click', () => {
+    const resolve = confirmDialogResolve;
+    confirmDialogResolve = null;
+    closeAdminModal($('#confirm-dialog'));
+    resolve?.(true);
+  });
+  document.addEventListener('click', (event) => {
+    const closeButton = event.target.closest('[data-modal-close]');
+    if (closeButton) closeAdminModal(closeButton.closest('dialog.modal'));
+  });
+}
 
 let client;
 let actor;
@@ -248,11 +311,11 @@ function drawUsers() {
   $$('#user-status-pills [data-status]').forEach((button) => button.classList.toggle('active', button.dataset.status === status));
   const matches = users.filter((u) => (!status || u.account_status === status) &&
     `${u.display_name} ${u.email}`.toLowerCase().includes(q));
-  $('#users-body').innerHTML = matches.map((u) => `<tr class="clickable" data-user="${esc(u.id)}"><td><b>${esc(u.display_name || 'Unnamed account')}</b></td><td>${esc(u.email)}</td><td>${badge(u.account_status)}</td><td>${esc(shortDate(u.created_at))}</td><td>${esc(date(u.last_seen_at))}</td></tr>`).join('') || '<tr><td colspan="5" class="empty">No accounts found.</td></tr>';
+  $('#users-body').innerHTML = matches.map((u) => `<tr class="clickable" tabindex="0" data-user="${esc(u.id)}"><td><b>${esc(u.display_name || 'Unnamed account')}</b></td><td>${esc(u.email)}</td><td>${badge(u.account_status)}</td><td>${esc(shortDate(u.created_at))}</td><td>${esc(date(u.last_seen_at))}</td></tr>`).join('') || '<tr><td colspan="5" class="empty">No accounts found.</td></tr>';
   $('#users-cards').innerHTML = matches.map((u) => `<button type="button" class="mobile-data-card" data-user="${esc(u.id)}"><span class="mobile-card-main"><b>${esc(u.display_name || 'Unnamed account')}</b><span class="mobile-card-chevron" aria-hidden="true">›</span></span><span class="mobile-card-sub">${esc(u.email)}</span><span class="mobile-card-meta">${badge(u.account_status)} <span>Joined ${esc(shortDate(u.created_at))}</span></span></button>`).join('') || '<p class="empty mobile-empty">No accounts found.</p>';
 }
 
-function openUser(id) {
+function openUser(id, trigger = document.activeElement) {
   const user = users.find((item) => item.id === id); if (!user) return;
   const admin = admins.find((item) => item.user_id === id);
   const canManage = !admin || role === 'owner';
@@ -277,11 +340,8 @@ function openUser(id) {
   const emailIcon = '<svg class="user-detail-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="m3.5 7 8.5 6 8.5-6"/></svg>';
   const infoIcon = '<svg class="user-detail-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-8h.01"/></svg>';
   const suspendIcon = '<svg class="user-detail-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m5.6 5.6 12.8 12.8"/></svg>';
-  const closeIcon = '<svg class="user-detail-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>';
-  $('#user-detail').innerHTML = `<div class="user-detail-accent" aria-hidden="true"></div><div class="user-detail-body"><header class="user-detail-head"><div class="user-detail-avatar" aria-hidden="true">${esc(initials)}</div><div class="user-detail-identity"><h1 id="user-detail-name">${esc(name)}</h1><div class="user-detail-badges"><span class="user-detail-badge ${suspend ? 'user-detail-suspended' : 'user-detail-active'}"><i aria-hidden="true"></i>${statusLabel}</span><span class="user-detail-badge ${admin ? 'user-detail-admin' : 'user-detail-user'}">${roleLabel}</span></div></div><button class="user-detail-close" type="button" aria-label="Close">${closeIcon}</button></header><section class="user-detail-card user-detail-email" aria-label="Email address">${emailIcon}<div class="user-detail-email-copy"><span class="user-detail-label">Email</span><span class="user-detail-value" title="${esc(email)}">${esc(email)}</span></div><button id="user-detail-copy" class="user-detail-copy" type="button">Copy</button></section><div class="user-detail-grid"><section class="user-detail-card user-detail-stat"><span class="user-detail-label">Joined</span><span class="user-detail-value">${esc(joined.date)}</span>${joined.time ? `<span class="user-detail-sub">${esc(joined.time)}</span>` : ''}</section><section class="user-detail-card user-detail-stat"><span class="user-detail-label">Last seen</span><span class="user-detail-value">${esc(lastSeen.date)}</span>${lastSeen.time ? `<span class="user-detail-sub">${esc(lastSeen.time)}</span>` : ''}</section></div><aside class="user-detail-note">${infoIcon}<p>This portal only manages the online account. Local-only files and workspaces stay on the user's device.</p></aside><footer class="user-detail-actions"><button class="user-detail-action user-detail-close-action" type="button">Close</button>${canManage && user.id !== actor.id ? `<button id="user-status-action" type="button" class="user-detail-action ${suspend ? 'user-detail-suspend-action' : 'user-detail-reactivate-action'}">${suspend ? suspendIcon : ''}<span>${suspend ? 'Suspend account' : 'Reactivate account'}</span></button>` : ''}</footer></div>`;
+  $('#user-detail').innerHTML = `<div class="modal-bar" aria-hidden="true"></div><div class="modal-body user-detail-body"><header class="modal-head user-detail-head"><div class="modal-head-icon user-detail-avatar" aria-hidden="true">${esc(initials)}</div><div class="modal-title-block user-detail-identity"><h2 id="user-detail-name">${esc(name)}</h2><div class="user-detail-badges"><span class="user-detail-badge ${suspend ? 'user-detail-suspended' : 'user-detail-active'}"><i aria-hidden="true"></i>${statusLabel}</span><span class="user-detail-badge ${admin ? 'user-detail-admin' : 'user-detail-user'}">${roleLabel}</span></div></div><button class="modal-x" type="button" data-modal-close aria-label="Close">×</button></header><section class="modal-card user-detail-card user-detail-email" aria-label="Email address">${emailIcon}<div class="user-detail-email-copy"><span class="user-detail-label">Email</span><span class="user-detail-value" title="${esc(email)}">${esc(email)}</span></div><button id="user-detail-copy" class="btn btn-ghost user-detail-copy" type="button">Copy</button></section><div class="user-detail-grid"><section class="modal-card user-detail-card user-detail-stat"><span class="user-detail-label">Joined</span><span class="user-detail-value">${esc(joined.date)}</span>${joined.time ? `<span class="user-detail-sub">${esc(joined.time)}</span>` : ''}</section><section class="modal-card user-detail-card user-detail-stat"><span class="user-detail-label">Last seen</span><span class="user-detail-value">${esc(lastSeen.date)}</span>${lastSeen.time ? `<span class="user-detail-sub">${esc(lastSeen.time)}</span>` : ''}</section></div><aside class="modal-note user-detail-note">${infoIcon}<p>This portal only manages the online account. Local-only files and workspaces stay on the user's device.</p></aside><footer class="modal-actions user-detail-actions"><button class="btn btn-ghost user-detail-close-action" type="button" data-modal-close>Close</button>${canManage && user.id !== actor.id ? `<button id="user-status-action" type="button" class="btn ${suspend ? 'btn-danger' : 'btn-primary'}">${suspend ? suspendIcon : ''}<span>${suspend ? 'Suspend account' : 'Reactivate account'}</span></button>` : ''}</footer></div>`;
   const dialog = $('#user-dialog');
-  $('#user-detail').querySelectorAll('.user-detail-close').forEach((button) => button.addEventListener('click', () => dialog.close()));
-  $('#user-detail').querySelector('.user-detail-close-action').addEventListener('click', () => dialog.close());
   $('#user-detail-copy').addEventListener('click', async (event) => {
     const button = event.currentTarget;
     try {
@@ -291,12 +351,17 @@ function openUser(id) {
       window.setTimeout(() => { if (button.isConnected) button.textContent = 'Copy'; }, 1500);
     } catch (_) {}
   });
-  dialog.showModal();
+  showAdminModal(dialog, '#user-detail-copy', trigger);
   $('#user-status-action')?.addEventListener('click', async () => {
-    if (!window.confirm(`${suspend ? 'Suspend' : 'Reactivate'} ${user.email}? This changes access to online services.`)) return;
-    const { error } = await client.rpc('admin_set_user_status', { p_user_id: id, p_status: suspend ? 'suspended' : 'active' });
-    if (error) { notice(error.message, true); return; }
-    $('#user-dialog').close(); await refreshData();
+    if (suspend && !await confirmAdminAction({ title: 'Suspend this account?', message: `${user.email} will lose access to online services.`, confirmLabel: 'Suspend account' })) return;
+    const action = $('#user-status-action');
+    const originalLabel = action.textContent;
+    dialog.dataset.saving = 'true'; action.disabled = true; action.textContent = suspend ? 'Suspending…' : 'Reactivating…';
+    try {
+      const { error } = await client.rpc('admin_set_user_status', { p_user_id: id, p_status: suspend ? 'suspended' : 'active' });
+      if (error) { notice(error.message, true); return; }
+      delete dialog.dataset.saving; closeAdminModal(dialog); await refreshData();
+    } finally { delete dialog.dataset.saving; if (action.isConnected) { action.disabled = false; action.textContent = originalLabel; } }
   });
 }
 
@@ -313,7 +378,7 @@ function drawReports() {
   $$('#report-status-pills [data-status]').forEach((button) => button.classList.toggle('active', button.dataset.status === status));
   const matches = reports.filter((r) => !status || r.status === status);
   const allSelected = matches.length > 0 && matches.every((r) => selectedReportIds.has(r.id));
-  $('#reports-body').innerHTML = matches.map((r) => `<tr class="clickable" data-report="${esc(r.id)}"><td><input class="report-select" type="checkbox" data-report-select="${esc(r.id)}" aria-label="Select report" ${selectedReportIds.has(r.id) ? 'checked' : ''}></td><td><b>${esc(r.area.replaceAll('_', ' '))}</b><small>${esc(r.description.slice(0, 90))}${r.description.length > 90 ? '…' : ''}</small></td><td>${esc(r.reporter_email || users.find((u) => u.id === r.user_id)?.email || 'Guest')}<small>${esc(r.app_version || 'App version unknown')} · ${esc(r.platform || r.device_info || 'Device not provided')}</small></td><td>${esc(shortDate(r.created_at))}</td><td>${badge(r.status)}</td></tr>`).join('') || '<tr><td colspan="5" class="empty">No reports found.</td></tr>';
+  $('#reports-body').innerHTML = matches.map((r) => `<tr class="clickable" tabindex="0" data-report="${esc(r.id)}"><td><input class="report-select" type="checkbox" data-report-select="${esc(r.id)}" aria-label="Select report" ${selectedReportIds.has(r.id) ? 'checked' : ''}></td><td><b>${esc(r.area.replaceAll('_', ' '))}</b><small>${esc(r.description.slice(0, 90))}${r.description.length > 90 ? '…' : ''}</small></td><td>${esc(r.reporter_email || users.find((u) => u.id === r.user_id)?.email || 'Guest')}<small>${esc(r.app_version || 'App version unknown')} · ${esc(r.platform || r.device_info || 'Device not provided')}</small></td><td>${esc(shortDate(r.created_at))}</td><td>${badge(r.status)}</td></tr>`).join('') || '<tr><td colspan="5" class="empty">No reports found.</td></tr>';
   $('#reports-cards').innerHTML = matches.map((r) => `<article class="mobile-data-card report-card" data-report-card="${esc(r.id)}"><label class="report-card-check"><input class="report-select" type="checkbox" data-report-select="${esc(r.id)}" aria-label="Select report" ${selectedReportIds.has(r.id) ? 'checked' : ''}></label><button class="report-card-open" type="button" data-report="${esc(r.id)}"><span class="mobile-card-main"><b>${esc(r.area.replaceAll('_', ' '))}</b>${badge(r.status)}</span><span class="mobile-card-sub">${esc(r.description.slice(0, 120))}${r.description.length > 120 ? '…' : ''}</span><span class="mobile-card-sub">${esc(r.reporter_email || users.find((u) => u.id === r.user_id)?.email || 'Guest')}</span><span class="mobile-card-meta">${esc(r.app_version || 'App version unknown')} · ${esc(shortDate(r.created_at))}</span><span class="mobile-card-chevron" aria-hidden="true">Open report ›</span></button></article>`).join('') || '<p class="empty mobile-empty">No reports found.</p>';
   $('#select-all-reports').checked = allSelected;
   $('#delete-selected-reports').disabled = selectedReportIds.size === 0;
@@ -322,23 +387,23 @@ function drawReports() {
   $('#mobile-bulk-actions').hidden = selectedReportIds.size === 0 || currentPage !== 'reports';
 }
 
-async function deleteProblemReports(reportIds, { all = false, confirmMessage } = {}) {
-  if (!window.confirm(confirmMessage)) return false;
+async function deleteProblemReports(reportIds, { all = false, confirmMessage, onConfirmed = null, onFinished = null } = {}) {
+  if (!await confirmAdminAction({ title: 'Delete report(s)?', message: confirmMessage, confirmLabel: 'Delete' })) return false;
+  onConfirmed?.();
   try {
-    await deleteReportAttachments(reportIds, all);
-  } catch (error) {
-    notice(`Could not delete report attachments. Apply the report attachment cleanup migration, then retry. ${error.message}`, true);
-    return false;
-  }
-  const { data, error } = await client.rpc('admin_delete_problem_reports', {
-    p_report_ids: all ? null : reportIds,
-  });
-  if (error) { notice(error.message, true); return false; }
-  selectedReportIds.clear();
-  await refreshData();
-  const count = Number(data) || 0;
-  notice(`Deleted ${count} report${count === 1 ? '' : 's'}.`);
-  return true;
+    try { await deleteReportAttachments(reportIds, all); }
+    catch (error) {
+      notice(`Could not delete report attachments. Apply the report attachment cleanup migration, then retry. ${error.message}`, true);
+      return false;
+    }
+    const { data, error } = await client.rpc('admin_delete_problem_reports', { p_report_ids: all ? null : reportIds });
+    if (error) { notice(error.message, true); return false; }
+    selectedReportIds.clear();
+    await refreshData();
+    const count = Number(data) || 0;
+    notice(`Deleted ${count} report${count === 1 ? '' : 's'}.`);
+    return true;
+  } finally { onFinished?.(); }
 }
 
 async function deleteReportAttachments(reportIds, all) {
@@ -377,7 +442,7 @@ async function deleteReportAttachments(reportIds, all) {
   }
 }
 
-async function openReport(id) {
+async function openReport(id, trigger = document.activeElement) {
   const report = reports.find((item) => item.id === id); if (!report) return;
   const reporter = users.find((item) => item.id === report.user_id);
   const context = JSON.stringify(report.context ?? {}, null, 2);
@@ -394,10 +459,9 @@ async function openReport(id) {
   const replyHelp = report.user_id
     ? '<small class="muted">This reply appears only in this reporter’s in-app Announcements.</small>'
     : '<small class="muted">This guest report has no account recipient, so a private in-app reply cannot be sent.</small>';
-  $('#report-detail').innerHTML = `<div class="report-dialog-scroll"><h2>${esc(report.area.replaceAll('_', ' '))}</h2><p class="muted">${esc(reporter?.email ?? report.reporter_email ?? 'Guest')} · ${esc(date(report.created_at))}</p><div class="kv"><span>App version</span><b>${esc(report.app_version || 'Unknown')}</b></div><div class="kv"><span>Device</span><b>${esc(report.platform || report.device_info || 'Not provided')}</b></div><p>${esc(report.description)}</p>${screenshotLink}<details><summary>Technical context</summary><pre>${esc(context)}</pre></details><label class="appearance-label">Status<select id="detail-status"><option value="new">New</option><option value="seen">Seen</option><option value="in_progress">In progress</option><option value="resolved">Resolved</option></select></label><label class="appearance-label">Admin notes<textarea id="detail-notes" rows="4" maxlength="8000" placeholder="Internal notes for the admin team">${esc(report.admin_note)}</textarea></label><label class="appearance-label">Reply to user<textarea id="detail-reply" rows="4" maxlength="8000" placeholder="Write a private reply for the reporter" ${report.user_id ? '' : 'disabled'}>${esc(report.admin_reply)}</textarea>${replyHelp}<small id="report-reply-status" class="muted" role="status" hidden></small></label></div><p id="report-save-error" class="error" role="alert" hidden></p><div class="detail-actions"><button id="send-report-reply" class="button primary" type="button" ${report.user_id && String(report.admin_reply ?? '').trim() ? '' : 'disabled'}>Send reply</button><button id="save-report" class="button" type="button">Save report</button><button id="delete-report" class="button danger" type="button">Delete report</button><button id="close-report" class="button" type="button">Close</button></div>`;
+  $('#report-detail').innerHTML = `<div class="modal-bar" aria-hidden="true"></div><div class="modal-body report-dialog-body"><header class="modal-head"><div class="modal-head-icon" aria-hidden="true">!</div><div class="modal-title-block"><h2 id="report-dialog-title">${esc(report.area.replaceAll('_', ' '))}</h2><p class="modal-subtitle">${esc(reporter?.email ?? report.reporter_email ?? 'Guest')} · ${esc(date(report.created_at))}</p></div><button class="modal-x" type="button" data-modal-close aria-label="Close">×</button></header><div class="report-dialog-scroll"><div class="modal-card report-meta"><div class="kv"><span>App version</span><b>${esc(report.app_version || 'Unknown')}</b></div><div class="kv"><span>Device</span><b>${esc(report.platform || report.device_info || 'Not provided')}</b></div></div><section class="modal-card report-description"><p>${esc(report.description)}</p>${screenshotLink}<details><summary>Technical context</summary><pre>${esc(context)}</pre></details></section><label class="modal-field">Status<select id="detail-status"><option value="new">New</option><option value="seen">Seen</option><option value="in_progress">In progress</option><option value="resolved">Resolved</option></select></label><label class="modal-field">Admin notes<textarea id="detail-notes" rows="4" maxlength="8000" placeholder="Internal notes for the admin team">${esc(report.admin_note)}</textarea></label><label class="modal-field">Reply to user<textarea id="detail-reply" rows="4" maxlength="8000" placeholder="Write a private reply for the reporter" ${report.user_id ? '' : 'disabled'}>${esc(report.admin_reply)}</textarea><small class="modal-hint">${replyHelp}</small><small id="report-reply-status" class="muted" role="status" hidden></small></label><p id="report-save-error" class="modal-error" role="alert" hidden></p></div><footer class="modal-actions detail-actions"><button id="send-report-reply" class="btn btn-ghost" type="button" ${report.user_id && String(report.admin_reply ?? '').trim() ? '' : 'disabled'}>Send reply</button><button id="save-report" class="btn btn-primary" type="button">Save report</button><button id="delete-report" class="btn btn-danger" type="button">Delete report</button></footer></div>`;
   $('#detail-status').value = report.status;
-  $('#report-dialog').showModal();
-  $('#close-report').addEventListener('click', () => $('#report-dialog').close());
+  showAdminModal($('#report-dialog'), '#detail-status', trigger);
   $('#detail-reply').addEventListener('input', () => {
     $('#send-report-reply').disabled = !report.user_id || !$('#detail-reply').value.trim();
     const statusNode = $('#report-reply-status');
@@ -410,10 +474,12 @@ async function openReport(id) {
     const button = $('#send-report-reply');
     button.disabled = true;
     button.textContent = 'Sending…';
-    const { error } = await client.rpc('admin_send_problem_report_reply', {
-      p_report_id: report.id,
-      p_admin_reply: reply,
-    });
+    const dialog = $('#report-dialog');
+    dialog.dataset.saving = 'true';
+    let error;
+    try { ({ error } = await client.rpc('admin_send_problem_report_reply', { p_report_id: report.id, p_admin_reply: reply })); }
+    catch (requestError) { error = requestError; }
+    finally { delete dialog.dataset.saving; }
     if (error) {
       const errorNode = $('#report-save-error');
       errorNode.textContent = error.message;
@@ -428,27 +494,33 @@ async function openReport(id) {
     statusNode.hidden = false;
     button.textContent = 'Reply sent';
   });
-  $('#save-report').addEventListener('click', async () => {
-    const { error } = await client.rpc('admin_save_problem_report', {
-      p_report_id: report.id,
-      p_status: $('#detail-status').value,
-      p_admin_note: $('#detail-notes').value,
-      p_admin_reply: report.admin_reply ?? '',
-    });
+  $('#save-report').addEventListener('click', async (event) => {
+    const button = event.currentTarget;
+    const dialog = $('#report-dialog');
+    dialog.dataset.saving = 'true'; button.disabled = true; button.textContent = 'Saving…';
+    let error;
+    try { ({ error } = await client.rpc('admin_save_problem_report', { p_report_id: report.id, p_status: $('#detail-status').value, p_admin_note: $('#detail-notes').value, p_admin_reply: report.admin_reply ?? '' })); }
+    catch (requestError) { error = requestError; }
+    finally { delete dialog.dataset.saving; button.disabled = false; button.textContent = 'Save report'; }
     if (error) {
       const errorNode = $('#report-save-error');
       errorNode.textContent = error.message;
       errorNode.hidden = false;
       return;
     }
-    $('#report-dialog').close(); await refreshData();
+    closeAdminModal($('#report-dialog')); await refreshData();
   });
   $('#delete-report').addEventListener('click', async () => {
     const title = report.area.replaceAll('_', ' ');
+    const dialog = $('#report-dialog');
+    const button = $('#delete-report');
+    const originalLabel = button.textContent;
     const deleted = await deleteProblemReports([report.id], {
       confirmMessage: `Delete this ${title} report permanently? This action will be recorded in the audit log.`,
+      onConfirmed: () => { dialog.dataset.saving = 'true'; button.disabled = true; button.textContent = 'Deleting…'; },
+      onFinished: () => { delete dialog.dataset.saving; button.disabled = false; button.textContent = originalLabel; },
     });
-    if (deleted) $('#report-dialog').close();
+    if (deleted) closeAdminModal($('#report-dialog'));
   });
 }
 
@@ -558,9 +630,13 @@ function resetAnnouncementForm() {
   $('#announcement-cancel').hidden = true;
   $('#announcement-active').checked = true;
   $('#announcement-starts').value = announcementDateInput(new Date().toISOString());
+  $('#announcement-form-error').hidden = true;
+  $('#announcement-form-error').textContent = '';
+  $('#announcement-link-error').hidden = true;
+  $('#announcement-version-error').hidden = true;
 }
 
-function editAnnouncement(id) {
+function editAnnouncement(id, trigger = document.activeElement) {
   const item = announcements.find((announcement) => announcement.id === id);
   if (!item) return;
   editingAnnouncementId = item.id;
@@ -576,7 +652,8 @@ function editAnnouncement(id) {
   $('#announcement-link-url').value = item.link_url ?? '';
   $('#announcement-link-label').value = item.link_label ?? '';
   $('#announcement-hide-after-version').value = item.hide_after_version ?? '';
-  $('#announcement-form-title').scrollIntoView({ behavior: 'smooth', block: 'center' });
+  $('#announcement-form-error').hidden = true;
+  showAdminModal($('#announcement-dialog'), '#announcement-title', trigger);
 }
 
 function drawAppControl() {
@@ -694,6 +771,7 @@ function openAppInfoSheet(kind, index, focusField = null) {
   if (!item) return;
   clearTimeout(appInfoSheetCloseTimer);
   appInfoSheetItem = { kind, index };
+  appInfoSheetTrigger = document.activeElement;
   const sheet = $('#app-info-sheet');
   $('#app-info-sheet-title').textContent = kind === 'sections' ? (item.title || 'New section') : (item.version || 'New update history');
   $('#app-info-sheet-back-label').textContent = kind === 'sections' ? 'Sections' : 'History';
@@ -715,26 +793,29 @@ function openAppInfoSheet(kind, index, focusField = null) {
 
 function closeAppInfoSheet(returnFocus = true) {
   const sheet = $('#app-info-sheet');
-  if (sheet.hidden) return;
+  if (sheet.hidden || sheet.dataset.saving === 'true') return;
   const previous = appInfoSheetItem;
+  const trigger = appInfoSheetTrigger;
   sheet.classList.remove('is-open');
   sheet.inert = true;
   sheet.setAttribute('aria-hidden', 'true');
   document.body.classList.remove('app-info-sheet-open');
   appInfoSheetItem = null;
+  appInfoSheetTrigger = null;
   clearTimeout(appInfoSheetCloseTimer);
   appInfoSheetCloseTimer = window.setTimeout(() => { sheet.hidden = true; }, 260);
-  if (returnFocus && previous) window.setTimeout(() => {
-    document.querySelector(`[data-app-info-toggle="${previous.kind}"][data-index="${previous.index}"]`)?.focus();
+  if (returnFocus) window.setTimeout(() => {
+    const target = trigger?.isConnected ? trigger : previous && document.querySelector(`[data-app-info-toggle="${previous.kind}"][data-index="${previous.index}"]`);
+    target?.focus();
   }, 0);
 }
 
-function removeAppInfoItem(kind, index) {
+async function removeAppInfoItem(kind, index) {
   if (!appInfoContent) return false;
   const items = kind === 'sections' ? appInfoContent.sections : appInfoContent.release_notes;
   if (!items[index]) return false;
   const label = kind === 'sections' ? `information section ${index + 1}` : `update history entry ${index + 1}`;
-  if (!window.confirm(`Remove ${label}? Save App Info to publish this change.`)) return false;
+  if (!await confirmAdminAction({ title: 'Remove this item?', message: `This ${label} will be removed from the draft. Save App Info to publish this change.`, confirmLabel: 'Remove' })) return false;
   items.splice(index, 1);
   if (kind === 'sections') appInfoOpenSectionIndex = null;
   else appInfoOpenReleaseIndex = null;
@@ -845,6 +926,14 @@ async function saveAppInfo() {
   }
   $('#save-app-info').disabled = true;
   $('#app-info-sheet-save').disabled = true;
+  const sheet = $('#app-info-sheet');
+  const sheetSave = $('#app-info-sheet-save');
+  const oldSheetLabel = sheetSave.textContent;
+  const sheetRemove = $('#app-info-sheet-remove');
+  if (!sheet.hidden) {
+    sheet.dataset.saving = 'true'; sheetSave.textContent = 'Saving…';
+    sheetRemove.disabled = true; $('#app-info-sheet-close').disabled = true; $('#app-info-sheet-back').disabled = true;
+  }
   let error;
   try {
     ({ error } = await client.rpc('admin_update_app_info', {
@@ -856,6 +945,9 @@ async function saveAppInfo() {
   } finally {
     $('#save-app-info').disabled = false;
     $('#app-info-sheet-save').disabled = false;
+    delete sheet.dataset.saving;
+    sheetSave.textContent = oldSheetLabel;
+    sheetRemove.disabled = false; $('#app-info-sheet-close').disabled = false; $('#app-info-sheet-back').disabled = false;
   }
   if (error) { notice(error.message, true); return false; }
   closeAppInfoSheet(false);
@@ -888,7 +980,7 @@ function showPage(page) {
   $$('#mobile-tabs [data-page]').forEach((node) => node.classList.toggle('active', node.dataset.page === page));
   $('#more-tab').classList.toggle('active', !['dashboard', 'users', 'reports', 'announcements'].includes(page));
   $('#mobile-bulk-actions').hidden = selectedReportIds.size === 0 || page !== 'reports';
-  $('#more-dialog').close();
+  closeAdminModal($('#more-dialog'));
   $('#page-title').textContent = ({ dashboard: 'Dashboard', users: 'Users', reports: 'Bug reports', announcements: 'Announcements', 'app-control': 'App control', 'app-info': 'App Info', team: 'Admin team', audit: 'Audit log' })[page];
   $('#mobile-page-title').textContent = $('#page-title').textContent;
 }
@@ -905,6 +997,7 @@ function initTheme() {
 
 async function init() {
   initTheme();
+  setupAdminDialogs();
   $('#sidebar-toggle').addEventListener('click', () => setSidebarCollapsed(!$('#portal').classList.contains('sidebar-collapsed')));
   try { setSidebarCollapsed(localStorage.getItem('c2f-admin-sidebar-collapsed') === 'true'); } catch (_) { setSidebarCollapsed(false); }
   try {
@@ -923,19 +1016,14 @@ async function init() {
     try { await loadActor(); } catch (e) { await client.auth.signOut(); showLogin(e.message); }
   });
   $('#signout').addEventListener('click', async () => { await client.auth.signOut(); actor = account = null; role = null; showLogin(); });
-  $('#user-dialog').addEventListener('click', (event) => {
-    const dialog = event.currentTarget;
-    const bounds = dialog.getBoundingClientRect();
-    if (event.target === dialog && (event.clientX < bounds.left || event.clientX > bounds.right || event.clientY < bounds.top || event.clientY > bounds.bottom)) dialog.close();
-  });
   $('#refresh').addEventListener('click', refreshData);
   $('#mobile-refresh').addEventListener('click', refreshData);
   $$('.nav').forEach((node) => node.addEventListener('click', () => showPage(node.dataset.page)));
   $$('#mobile-tabs [data-page], .more-link').forEach((node) => node.addEventListener('click', () => showPage(node.dataset.page)));
-  $('#more-tab').addEventListener('click', () => $('#more-dialog').showModal());
-  $('#mobile-signout').addEventListener('click', async () => { $('#more-dialog').close(); await $('#signout').click(); });
-  $('#audit-open-filters').addEventListener('click', () => $('#audit-filter-dialog').showModal());
-  $('#audit-filter-apply').addEventListener('click', () => $('#audit-filter-dialog').close());
+  $('#more-tab').addEventListener('click', (event) => showAdminModal($('#more-dialog'), null, event.currentTarget));
+  $('#mobile-signout').addEventListener('click', async () => { closeAdminModal($('#more-dialog')); await $('#signout').click(); });
+  $('#audit-open-filters').addEventListener('click', (event) => showAdminModal($('#audit-filter-dialog'), null, event.currentTarget));
+  $('#audit-filter-apply').addEventListener('click', () => closeAdminModal($('#audit-filter-dialog')));
   $('#app-info-tab-sections').addEventListener('click', () => setAppInfoTab('sections'));
   $('#app-info-tab-history').addEventListener('click', () => setAppInfoTab('history'));
   $('.app-info-tabs').addEventListener('keydown', (event) => {
@@ -996,7 +1084,7 @@ async function init() {
     }
     const remove = event.target.closest('[data-remove-info-section]');
     if (!remove || !appInfoContent) return;
-    removeAppInfoItem('sections', Number(remove.dataset.removeInfoSection));
+    await removeAppInfoItem('sections', Number(remove.dataset.removeInfoSection));
   });
   $('#app-info-releases').addEventListener('click', (event) => {
     const toggle = event.target.closest('[data-app-info-toggle="history"]');
@@ -1009,20 +1097,24 @@ async function init() {
     }
     const remove = event.target.closest('[data-remove-info-release]');
     if (!remove || !appInfoContent) return;
-    removeAppInfoItem('history', Number(remove.dataset.removeInfoRelease));
+    await removeAppInfoItem('history', Number(remove.dataset.removeInfoRelease));
   });
   document.addEventListener('input', (event) => {
     if (event.target.matches('[data-app-info-field]')) updateAppInfoField(event.target);
   });
   $('#app-info-sheet-back').addEventListener('click', () => closeAppInfoSheet());
-  $('#app-info-sheet-remove').addEventListener('click', () => {
-    if (appInfoSheetItem) removeAppInfoItem(appInfoSheetItem.kind, appInfoSheetItem.index);
+  $('#app-info-sheet-close').addEventListener('click', () => closeAppInfoSheet());
+  $('#app-info-sheet').addEventListener('click', (event) => {
+    if (event.target === event.currentTarget) closeAppInfoSheet();
+  });
+  $('#app-info-sheet-remove').addEventListener('click', async () => {
+    if (appInfoSheetItem) await removeAppInfoItem(appInfoSheetItem.kind, appInfoSheetItem.index);
   });
   $('#app-info-sheet-save').addEventListener('click', saveAppInfo);
   $('#app-info-sheet').addEventListener('keydown', (event) => {
     if (event.key === 'Escape') { event.preventDefault(); closeAppInfoSheet(); return; }
     if (event.key !== 'Tab') return;
-    const focusable = $$('#app-info-sheet button:not(:disabled), #app-info-sheet input:not(:disabled), #app-info-sheet textarea:not(:disabled)');
+    const focusable = $$('#app-info-sheet button:not(:disabled), #app-info-sheet input:not(:disabled), #app-info-sheet select:not(:disabled), #app-info-sheet textarea:not(:disabled), #app-info-sheet a[href]');
     const first = focusable[0];
     const last = focusable[focusable.length - 1];
     if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
@@ -1105,7 +1197,7 @@ async function init() {
   });
   $('#reports-cards').addEventListener('click', (event) => {
     const button = event.target.closest('[data-report]');
-    if (button) openReport(button.dataset.report);
+    if (button) openReport(button.dataset.report, button);
   });
   $('#reports-body').addEventListener('change', (event) => {
     const checkbox = event.target.closest('[data-report-select]');
@@ -1144,16 +1236,28 @@ async function init() {
     confirmMessage: 'Permanently delete all reports? Each deletion will be recorded in the audit log.',
   }));
   resetAnnouncementForm();
-  $('#announcement-cancel').addEventListener('click', resetAnnouncementForm);
+  $('#announcement-new').addEventListener('click', (event) => {
+    resetAnnouncementForm();
+    showAdminModal($('#announcement-dialog'), '#announcement-title', event.currentTarget);
+  });
+  $('#announcement-cancel').addEventListener('click', () => {
+    resetAnnouncementForm();
+    closeAdminModal($('#announcement-dialog'));
+  });
   $('#announcement-form').addEventListener('submit', async (event) => {
     event.preventDefault();
+    $('#announcement-form-error').hidden = true;
+    $('#announcement-link-error').hidden = true;
+    $('#announcement-version-error').hidden = true;
     const linkUrl = $('#announcement-link-url').value.trim();
     if (linkUrl && new URL(linkUrl).protocol !== 'https:') {
-      notice('Announcement links must use https.', true); return;
+      $('#announcement-link-error').textContent = 'Use an https link.';
+      $('#announcement-link-error').hidden = false; $('#announcement-link-url').focus(); return;
     }
     const rawHideAfterVersion = $('#announcement-hide-after-version').value.trim().replace(/^v/i, '');
     if (rawHideAfterVersion && !/^\d+(?:\.\d+)*$/.test(rawHideAfterVersion)) {
-      notice('Enter the installed app version as numbers separated by dots, such as 3.0.3.35.', true); return;
+      $('#announcement-version-error').textContent = 'Enter a version such as 3.0.3.35.';
+      $('#announcement-version-error').hidden = false; $('#announcement-hide-after-version').focus(); return;
     }
     const savedAt = new Date().toISOString();
     const values = {
@@ -1172,24 +1276,31 @@ async function init() {
     // the ID when an admin edits a notice so every app version treats the
     // revised message or link as a new unread announcement. Refresh created_at
     // too so it appears near the top of clients' recent-announcement query.
-    const result = editingAnnouncementId
-      ? await client.from('announcements').update({
-          ...values,
-          id: crypto.randomUUID(),
-          created_at: savedAt,
-        }).eq('id', editingAnnouncementId)
-      : await client.from('announcements').insert(values);
-    if (result.error) { notice(result.error.message, true); return; }
-    resetAnnouncementForm(); await refreshData();
+    const dialog = $('#announcement-dialog');
+    const submit = $('#announcement-submit');
+    const originalLabel = submit.textContent;
+    dialog.dataset.saving = 'true'; submit.disabled = true; submit.textContent = 'Saving…';
+    let result;
+    try {
+      result = editingAnnouncementId
+        ? await client.from('announcements').update({ ...values, id: crypto.randomUUID(), created_at: savedAt }).eq('id', editingAnnouncementId)
+        : await client.from('announcements').insert(values);
+    } catch (error) { result = { error }; }
+    finally { delete dialog.dataset.saving; submit.disabled = false; submit.textContent = originalLabel; }
+    if (result.error) {
+      $('#announcement-form-error').textContent = result.error.message;
+      $('#announcement-form-error').hidden = false; return;
+    }
+    resetAnnouncementForm(); closeAdminModal(dialog); await refreshData();
     showPage('announcements'); notice('Announcement saved.');
   });
   $('#announcement-history').addEventListener('click', async (event) => {
     const editButton = event.target.closest('[data-edit-announcement]');
-    if (editButton) { editAnnouncement(editButton.dataset.editAnnouncement); return; }
+    if (editButton) { editAnnouncement(editButton.dataset.editAnnouncement, editButton); return; }
     const deleteButton = event.target.closest('[data-delete-announcement]');
     if (!deleteButton) return;
     const item = announcements.find((announcement) => announcement.id === deleteButton.dataset.deleteAnnouncement);
-    if (!item || !window.confirm(`Delete “${item.title}”?`)) return;
+    if (!item || !await confirmAdminAction({ title: 'Delete this announcement?', message: `“${item.title}” will be permanently deleted.`, confirmLabel: 'Delete' })) return;
     const { error } = await client.from('announcements').delete().eq('id', item.id);
     if (error) { notice(error.message, true); return; }
     await refreshData(); showPage('announcements'); notice('Announcement deleted.');
@@ -1212,17 +1323,40 @@ async function init() {
     await saveAppSettings({ feature_flags: featureFlags }, 'Feature setting saved.');
     showPage('app-control');
   });
-  $('#users-body').addEventListener('click', (e) => { const row = e.target.closest('[data-user]'); if (row) openUser(row.dataset.user); });
-  $('#users-cards').addEventListener('click', (e) => { const card = e.target.closest('[data-user]'); if (card) openUser(card.dataset.user); });
-  $('#reports-body').addEventListener('click', (e) => { if (e.target.closest('[data-report-select]')) return; const row = e.target.closest('[data-report]'); if (row) openReport(row.dataset.report); });
+  $('#users-body').addEventListener('click', (e) => { const row = e.target.closest('[data-user]'); if (row) openUser(row.dataset.user, row); });
+  $('#users-cards').addEventListener('click', (e) => { const card = e.target.closest('[data-user]'); if (card) openUser(card.dataset.user, card); });
+  $('#reports-body').addEventListener('click', (e) => { if (e.target.closest('[data-report-select]')) return; const row = e.target.closest('[data-report]'); if (row) openReport(row.dataset.report, row); });
+  $$('#users-body, #reports-body').forEach((body) => body.addEventListener('keydown', (event) => {
+    const row = event.target.closest('tr[data-user], tr[data-report]');
+    if (!row || !['Enter', ' '].includes(event.key)) return;
+    if (event.target.matches('[data-report-select]')) return;
+    event.preventDefault();
+    if (row.dataset.user) openUser(row.dataset.user, row);
+    else openReport(row.dataset.report, row);
+  }));
+  $('#team-open-form').addEventListener('click', (event) => {
+    $('#team-form').reset(); $('#team-form-error').hidden = true; $('#team-email-error').hidden = true;
+    showAdminModal($('#team-dialog'), '#team-email', event.currentTarget);
+  });
   $('#team-form').addEventListener('submit', async (event) => {
     event.preventDefault();
+    $('#team-form-error').hidden = true; $('#team-email-error').hidden = true;
     const email = $('#team-email').value.trim().toLowerCase();
     const user = users.find((item) => item.email.toLowerCase() === email);
-    if (!user) { notice('That account is not in this project yet. Ask the person to sign up first.', true); return; }
-    const { error } = await client.rpc('owner_set_admin_role', { p_user_id: user.id, p_role: $('#team-role').value });
-    if (error) { notice(error.message, true); return; }
-    $('#team-email').value = ''; await refreshData();
+    if (!user) { $('#team-email-error').textContent = 'No account with this email exists in the project yet.'; $('#team-email-error').hidden = false; $('#team-email').focus(); return; }
+    const nextRole = $('#team-role').value;
+    const currentAdmin = admins.find((item) => item.user_id === user.id);
+    if (currentAdmin && nextRole === 'user' && !await confirmAdminAction({ title: 'Remove admin access?', message: `${email} will lose access to the admin portal.`, confirmLabel: 'Remove access' })) return;
+    const button = $('#team-form button');
+    const originalLabel = button.textContent;
+    button.disabled = true; button.textContent = 'Saving…';
+    const dialog = $('#team-dialog'); dialog.dataset.saving = 'true';
+    try {
+      const { error } = await client.rpc('owner_set_admin_role', { p_user_id: user.id, p_role: nextRole });
+      if (error) { $('#team-form-error').textContent = error.message; $('#team-form-error').hidden = false; return; }
+      closeAdminModal(dialog); $('#team-email').value = ''; await refreshData();
+    } catch (error) { $('#team-form-error').textContent = error.message; $('#team-form-error').hidden = false; }
+    finally { delete dialog.dataset.saving; button.disabled = false; button.textContent = originalLabel; }
   });
 
   client.auth.onAuthStateChange((event, session) => {
