@@ -67,6 +67,18 @@ function setTheme(choice) {
   if ($('#mobile-appearance')) $('#mobile-appearance').value = choice;
 }
 
+function setSidebarCollapsed(collapsed) {
+  const portal = $('#portal');
+  const toggle = $('#sidebar-toggle');
+  portal.classList.toggle('sidebar-collapsed', collapsed);
+  toggle.setAttribute('aria-expanded', String(!collapsed));
+  toggle.setAttribute('aria-label', collapsed ? 'Expand sidebar' : 'Collapse sidebar');
+  toggle.title = collapsed ? 'Expand sidebar' : 'Collapse sidebar';
+  toggle.querySelector('span').textContent = collapsed ? '›' : '‹';
+  $$('.sidebar .nav').forEach((item) => { item.title = item.querySelector('span:not(.report-notification)')?.textContent?.trim() || ''; });
+  try { localStorage.setItem('c2f-admin-sidebar-collapsed', String(collapsed)); } catch (_) {}
+}
+
 function showLogin(message = '') {
   $('#portal').hidden = true;
   $('#login').hidden = false;
@@ -837,6 +849,7 @@ async function saveAppSettings(changes, auditLabel) {
 function showPage(page) {
   if (page === 'team' && role !== 'owner') page = 'dashboard';
   currentPage = page;
+  window.scrollTo({ top: 0, behavior: 'auto' });
   $$('.page').forEach((node) => { node.hidden = node.id !== `page-${page}`; });
   $$('.nav').forEach((node) => node.classList.toggle('active', node.dataset.page === page));
   $$('#mobile-tabs [data-page]').forEach((node) => node.classList.toggle('active', node.dataset.page === page));
@@ -859,6 +872,8 @@ function initTheme() {
 
 async function init() {
   initTheme();
+  $('#sidebar-toggle').addEventListener('click', () => setSidebarCollapsed(!$('#portal').classList.contains('sidebar-collapsed')));
+  try { setSidebarCollapsed(localStorage.getItem('c2f-admin-sidebar-collapsed') === 'true'); } catch (_) { setSidebarCollapsed(false); }
   try {
     if (localStorage.getItem('c2f-admin-app-info-tab') === 'history') appInfoActiveTab = 'history';
   } catch (_) {}

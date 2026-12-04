@@ -288,3 +288,30 @@ input,select,textarea,button{max-width:100%}
 
 /* Bootstrap Icons are bundled locally for offline admin rendering. */
 .bi-icon{display:inline-block;width:1em;height:1em;flex:none;fill:currentColor;vertical-align:-.125em}.nav-icon{flex:0 0 18px;width:18px;height:18px}.bottom-tabs button>.bi-icon{width:18px;height:18px}.dialog-close{display:grid;place-items:center}.dialog-close .bi-icon{width:17px;height:17px}.app-info-chevron{display:inline-grid;place-items:center;font-size:16px}
+
+/* Desktop sidebar stays fixed while its links scroll independently. */
+@media(min-width:900px){
+  .app{grid-template-columns:248px minmax(0,1fr);transition:grid-template-columns .18s ease}
+  .sidebar{position:fixed;inset:0 auto 0 0;width:248px;height:100dvh;overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;z-index:5}
+  .sidebar .brand,.sidebar nav,.sidebar-foot{flex:none}
+  .sidebar-foot{margin-top:auto}
+  .main{grid-column:2;min-width:0}
+  .brand-logo{display:block;width:38px;height:38px;flex:none;object-fit:contain;border-radius:10px}
+  .login-card>.brand-logo{width:72px;height:72px}
+  .sidebar .brand{position:relative;min-height:58px;padding-right:40px}
+  .sidebar-toggle{position:absolute;right:0;top:3px;display:grid;place-items:center;width:32px;height:32px;padding:0;border:1px solid var(--line);border-radius:9px;background:var(--surface2);color:var(--muted);font-size:25px;line-height:1}
+  .app.sidebar-collapsed{grid-template-columns:76px minmax(0,1fr)}
+  .app.sidebar-collapsed .sidebar{width:76px;padding-right:10px;padding-left:10px}
+  .app.sidebar-collapsed .sidebar .brand{justify-content:center;padding:0 0 14px}
+  .app.sidebar-collapsed .sidebar .brand>span,.app.sidebar-collapsed .sidebar-foot>div,.app.sidebar-collapsed .sidebar-foot .appearance-label,.app.sidebar-collapsed .sidebar-foot #signout>span,.app.sidebar-collapsed .sidebar .nav>span:not(.report-notification){display:none}
+  .app.sidebar-collapsed .sidebar .brand-logo{width:42px;height:42px}
+  .app.sidebar-collapsed .sidebar-toggle{right:-2px;top:48px;width:26px;height:26px;font-size:22px}
+  .app.sidebar-collapsed .sidebar nav{gap:8px}
+  .app.sidebar-collapsed .sidebar .nav{justify-content:center;width:54px;height:48px;padding:10px;position:relative}
+  .app.sidebar-collapsed .sidebar .nav-icon{flex-basis:20px;width:20px;height:20px}
+  .app.sidebar-collapsed .sidebar .nav .report-notification{position:absolute;top:2px;right:2px;min-width:8px;width:8px;height:8px;padding:0;font-size:0}
+  .app.sidebar-collapsed .sidebar-foot{gap:8px}
+  .app.sidebar-collapsed .sidebar-foot #signout{display:grid;place-items:center;width:54px;height:44px;padding:0}
+  .app.sidebar-collapsed .sidebar-foot #signout .bi-icon{width:18px;height:18px}
+}
+@media(max-width:899px){.sidebar-toggle{display:none}.brand-logo{display:block;width:34px;height:34px;flex:none;object-fit:contain;border-radius:9px}.login-card>.brand-logo{width:62px;height:62px}}
