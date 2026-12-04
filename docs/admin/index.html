@@ -22,7 +22,7 @@
   </section>
 
   <div id="portal" class="app" hidden>
-    <aside class="sidebar">
+    <aside id="admin-sidebar" class="sidebar">
       <div class="brand">
         <img class="brand-logo" src="../assets/images/convert2file_launcher.png" alt="Convert2File logo">
         <span>Convert2File</span>
@@ -49,9 +49,10 @@
         <button id="signout" class="button ghost"><svg class="bi-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 2a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1v-2h1v2h6V2H7v2H6z"/><path d="M.146 8.354a.5.5 0 0 1 0-.708l3-3 .708.708L1.707 7.5H10v1H1.707l2.147 2.146-.708.708z"/></svg><span>Sign out</span></button>
       </div>
     </aside>
+    <button id="mobile-sidebar-backdrop" class="mobile-sidebar-backdrop" type="button" aria-label="Close navigation" hidden></button>
 
     <main class="main">
-      <header class="mobile-topbar"><div class="brand"><img class="brand-logo" src="../assets/images/convert2file_launcher.png" alt="Convert2File logo"><span>Convert2File</span></div><span class="admin-tag">Admin</span><button id="mobile-refresh" class="button" aria-label="Refresh">Refresh</button></header>
+      <header class="mobile-topbar"><button id="mobile-sidebar-toggle" class="mobile-sidebar-toggle" type="button" aria-label="Open navigation" aria-expanded="false" aria-controls="admin-sidebar"><span aria-hidden="true">☰</span></button><div class="brand"><img class="brand-logo" src="../assets/images/convert2file_launcher.png" alt="Convert2File logo"><span>Convert2File</span></div><span class="admin-tag">Admin</span><button id="mobile-refresh" class="button" aria-label="Refresh">Refresh</button></header>
       <header class="mobile-page-title"><h1 id="mobile-page-title">Dashboard</h1></header>
       <header class="topbar"><div><span class="eyebrow">ADMIN WORKSPACE</span><h1 id="page-title">Dashboard</h1></div><button id="refresh" class="button">Refresh</button></header>
       <p id="notice" class="notice" role="status" hidden></p>

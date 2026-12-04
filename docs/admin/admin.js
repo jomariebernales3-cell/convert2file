@@ -142,6 +142,17 @@ function setSidebarCollapsed(collapsed) {
   try { localStorage.setItem('c2f-admin-sidebar-collapsed', String(collapsed)); } catch (_) {}
 }
 
+function setMobileSidebarOpen(open) {
+  const portal = $('#portal');
+  const toggle = $('#mobile-sidebar-toggle');
+  const backdrop = $('#mobile-sidebar-backdrop');
+  portal.classList.toggle('mobile-sidebar-open', open);
+  toggle.setAttribute('aria-expanded', String(open));
+  toggle.setAttribute('aria-label', open ? 'Close navigation' : 'Open navigation');
+  backdrop.hidden = !open;
+  document.body.classList.toggle('mobile-sidebar-lock', open);
+}
+
 function showLogin(message = '') {
   $('#portal').hidden = true;
   $('#login').hidden = false;
@@ -998,8 +1009,26 @@ function initTheme() {
 async function init() {
   initTheme();
   setupAdminDialogs();
+  const sidebar = $('#admin-sidebar');
+  const desktopSidebar = window.matchMedia('(min-width: 900px)');
+  sidebar.addEventListener('pointerenter', () => { if (desktopSidebar.matches) setSidebarCollapsed(false); });
+  sidebar.addEventListener('pointerleave', () => {
+    if (desktopSidebar.matches && !sidebar.contains(document.activeElement)) setSidebarCollapsed(true);
+  });
+  sidebar.addEventListener('focusin', () => { if (desktopSidebar.matches) setSidebarCollapsed(false); });
+  sidebar.addEventListener('focusout', (event) => {
+    if (desktopSidebar.matches && !sidebar.contains(event.relatedTarget) && !sidebar.matches(':hover')) setSidebarCollapsed(true);
+  });
   $('#sidebar-toggle').addEventListener('click', () => setSidebarCollapsed(!$('#portal').classList.contains('sidebar-collapsed')));
-  try { setSidebarCollapsed(localStorage.getItem('c2f-admin-sidebar-collapsed') === 'true'); } catch (_) { setSidebarCollapsed(false); }
+  $('#mobile-sidebar-toggle').addEventListener('click', () => setMobileSidebarOpen(!$('#portal').classList.contains('mobile-sidebar-open')));
+  $('#mobile-sidebar-backdrop').addEventListener('click', () => setMobileSidebarOpen(false));
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && $('#portal').classList.contains('mobile-sidebar-open')) {
+      setMobileSidebarOpen(false);
+      $('#mobile-sidebar-toggle').focus();
+    }
+  });
+  try { setSidebarCollapsed(true); } catch (_) { setSidebarCollapsed(true); }
   try {
     if (localStorage.getItem('c2f-admin-app-info-tab') === 'history') appInfoActiveTab = 'history';
   } catch (_) {}
@@ -1018,7 +1047,10 @@ async function init() {
   $('#signout').addEventListener('click', async () => { await client.auth.signOut(); actor = account = null; role = null; showLogin(); });
   $('#refresh').addEventListener('click', refreshData);
   $('#mobile-refresh').addEventListener('click', refreshData);
-  $$('.nav').forEach((node) => node.addEventListener('click', () => showPage(node.dataset.page)));
+  $$('.nav').forEach((node) => node.addEventListener('click', () => {
+    showPage(node.dataset.page);
+    if (window.matchMedia('(max-width: 899px)').matches) setMobileSidebarOpen(false);
+  }));
   $$('#mobile-tabs [data-page], .more-link').forEach((node) => node.addEventListener('click', () => showPage(node.dataset.page)));
   $('#more-tab').addEventListener('click', (event) => showAdminModal($('#more-dialog'), null, event.currentTarget));
   $('#mobile-signout').addEventListener('click', async () => { closeAdminModal($('#more-dialog')); await $('#signout').click(); });
