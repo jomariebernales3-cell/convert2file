@@ -1073,7 +1073,7 @@ async function init() {
     if (appInfoMobileQuery.matches) openAppInfoSheet('history', 0, 'version');
     else $('#app-info-releases [data-app-info-field="version"]')?.focus();
   });
-  $('#app-info-sections').addEventListener('click', (event) => {
+  $('#app-info-sections').addEventListener('click', async (event) => {
     const toggle = event.target.closest('[data-app-info-toggle="sections"]');
     if (toggle) {
       const index = Number(toggle.dataset.index);
@@ -1086,7 +1086,7 @@ async function init() {
     if (!remove || !appInfoContent) return;
     await removeAppInfoItem('sections', Number(remove.dataset.removeInfoSection));
   });
-  $('#app-info-releases').addEventListener('click', (event) => {
+  $('#app-info-releases').addEventListener('click', async (event) => {
     const toggle = event.target.closest('[data-app-info-toggle="history"]');
     if (toggle) {
       const index = Number(toggle.dataset.index);
