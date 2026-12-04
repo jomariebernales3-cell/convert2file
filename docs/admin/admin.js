@@ -257,8 +257,41 @@ function openUser(id) {
   const admin = admins.find((item) => item.user_id === id);
   const canManage = !admin || role === 'owner';
   const suspend = user.account_status === 'active';
-  $('#user-detail').innerHTML = `<h2>${esc(user.display_name || 'Unnamed account')}</h2>${badge(user.account_status)}${admin ? ` ${badge(admin.role)}` : ''}<div class="kv"><span>Email</span><b>${esc(user.email)}</b></div><div class="kv"><span>Joined</span><b>${esc(date(user.created_at))}</b></div><div class="kv"><span>Last seen</span><b>${esc(date(user.last_seen_at))}</b></div><p class="muted">This portal only manages the online account. Local-only files and workspaces stay on the user’s device.</p><div class="detail-actions">${canManage && user.id !== actor.id ? `<button id="user-status-action" class="button ${suspend ? 'danger' : 'primary'}">${suspend ? 'Suspend account' : 'Reactivate account'}</button>` : ''}<button class="button" onclick="document.querySelector('#user-dialog').close()">Close</button></div>`;
-  $('#user-dialog').showModal();
+  const name = user.display_name || 'Unnamed account';
+  const words = name.trim().split(/\s+/).filter(Boolean);
+  const initials = (words.length > 1 ? `${words[0][0]}${words[1][0]}` : (words[0]?.[0] || '?')).toUpperCase();
+  const formatUserDateTime = (value) => {
+    if (!value) return { date: 'Never', time: '' };
+    const parsed = new Date(value);
+    if (Number.isNaN(parsed.getTime())) return { date: 'Never', time: '' };
+    const parts = new Intl.DateTimeFormat(undefined, { day: '2-digit', month: 'short', year: 'numeric' }).formatToParts(parsed);
+    const dateLabel = ['day', 'month', 'year'].map((part) => parts.find((item) => item.type === part)?.value).filter(Boolean).join(' ');
+    const timeLabel = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit', second: '2-digit' }).format(parsed);
+    return { date: dateLabel, time: timeLabel };
+  };
+  const joined = formatUserDateTime(user.created_at);
+  const lastSeen = formatUserDateTime(user.last_seen_at);
+  const email = user.email || '—';
+  const roleLabel = admin ? 'Admin' : 'User';
+  const statusLabel = user.account_status === 'active' ? 'Active' : 'Suspended';
+  const emailIcon = '<svg class="user-detail-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="m3.5 7 8.5 6 8.5-6"/></svg>';
+  const infoIcon = '<svg class="user-detail-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-8h.01"/></svg>';
+  const suspendIcon = '<svg class="user-detail-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m5.6 5.6 12.8 12.8"/></svg>';
+  const closeIcon = '<svg class="user-detail-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>';
+  $('#user-detail').innerHTML = `<div class="user-detail-accent" aria-hidden="true"></div><div class="user-detail-body"><header class="user-detail-head"><div class="user-detail-avatar" aria-hidden="true">${esc(initials)}</div><div class="user-detail-identity"><h1 id="user-detail-name">${esc(name)}</h1><div class="user-detail-badges"><span class="user-detail-badge ${suspend ? 'user-detail-suspended' : 'user-detail-active'}"><i aria-hidden="true"></i>${statusLabel}</span><span class="user-detail-badge ${admin ? 'user-detail-admin' : 'user-detail-user'}">${roleLabel}</span></div></div><button class="user-detail-close" type="button" aria-label="Close">${closeIcon}</button></header><section class="user-detail-card user-detail-email" aria-label="Email address">${emailIcon}<div class="user-detail-email-copy"><span class="user-detail-label">Email</span><span class="user-detail-value" title="${esc(email)}">${esc(email)}</span></div><button id="user-detail-copy" class="user-detail-copy" type="button">Copy</button></section><div class="user-detail-grid"><section class="user-detail-card user-detail-stat"><span class="user-detail-label">Joined</span><span class="user-detail-value">${esc(joined.date)}</span>${joined.time ? `<span class="user-detail-sub">${esc(joined.time)}</span>` : ''}</section><section class="user-detail-card user-detail-stat"><span class="user-detail-label">Last seen</span><span class="user-detail-value">${esc(lastSeen.date)}</span>${lastSeen.time ? `<span class="user-detail-sub">${esc(lastSeen.time)}</span>` : ''}</section></div><aside class="user-detail-note">${infoIcon}<p>This portal only manages the online account. Local-only files and workspaces stay on the user's device.</p></aside><footer class="user-detail-actions"><button class="user-detail-action user-detail-close-action" type="button">Close</button>${canManage && user.id !== actor.id ? `<button id="user-status-action" type="button" class="user-detail-action ${suspend ? 'user-detail-suspend-action' : 'user-detail-reactivate-action'}">${suspend ? suspendIcon : ''}<span>${suspend ? 'Suspend account' : 'Reactivate account'}</span></button>` : ''}</footer></div>`;
+  const dialog = $('#user-dialog');
+  $('#user-detail').querySelectorAll('.user-detail-close').forEach((button) => button.addEventListener('click', () => dialog.close()));
+  $('#user-detail').querySelector('.user-detail-close-action').addEventListener('click', () => dialog.close());
+  $('#user-detail-copy').addEventListener('click', async (event) => {
+    const button = event.currentTarget;
+    try {
+      if (!navigator.clipboard?.writeText) return;
+      await navigator.clipboard.writeText(email);
+      button.textContent = 'Copied';
+      window.setTimeout(() => { if (button.isConnected) button.textContent = 'Copy'; }, 1500);
+    } catch (_) {}
+  });
+  dialog.showModal();
   $('#user-status-action')?.addEventListener('click', async () => {
     if (!window.confirm(`${suspend ? 'Suspend' : 'Reactivate'} ${user.email}? This changes access to online services.`)) return;
     const { error } = await client.rpc('admin_set_user_status', { p_user_id: id, p_status: suspend ? 'suspended' : 'active' });
@@ -890,6 +923,11 @@ async function init() {
     try { await loadActor(); } catch (e) { await client.auth.signOut(); showLogin(e.message); }
   });
   $('#signout').addEventListener('click', async () => { await client.auth.signOut(); actor = account = null; role = null; showLogin(); });
+  $('#user-dialog').addEventListener('click', (event) => {
+    const dialog = event.currentTarget;
+    const bounds = dialog.getBoundingClientRect();
+    if (event.target === dialog && (event.clientX < bounds.left || event.clientX > bounds.right || event.clientY < bounds.top || event.clientY > bounds.bottom)) dialog.close();
+  });
   $('#refresh').addEventListener('click', refreshData);
   $('#mobile-refresh').addEventListener('click', refreshData);
   $$('.nav').forEach((node) => node.addEventListener('click', () => showPage(node.dataset.page)));
