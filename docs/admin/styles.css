@@ -653,6 +653,8 @@ dialog.modal-backdrop[open]{animation:modal-enter 150ms ease both}
 }
 @media(prefers-reduced-motion:reduce){#report-dialog .report-spinner{animation:none}}
 
+@media(min-width:520px){#announcement-dialog[open]{width:min(620px,calc(100% - 32px));max-height:min(calc(100vh - 24px),860px)}}
+
 /* Keep the sidebar frame fixed and limit all menu scrolling to its link list. */
 .sidebar{box-sizing:border-box;min-width:0;overflow:hidden}
 .sidebar>.brand,.sidebar>.sidebar-nav,.sidebar>.sidebar-foot{box-sizing:border-box;min-width:0;max-width:100%}
