@@ -587,3 +587,68 @@ dialog.modal-backdrop[open]{animation:modal-enter 150ms ease both}
   .chart-bar{transform:none}
 }
 @media(prefers-reduced-motion:reduce){dialog.modal-backdrop[open],dialog.modal-backdrop::backdrop,.modal-backdrop:not(dialog){animation:none;transition:none!important}}
+
+/* Report detail modal: a fixed header and footer around one readable scroll area. */
+.visually-hidden{position:absolute!important;width:1px!important;height:1px!important;padding:0!important;margin:-1px!important;overflow:hidden!important;clip:rect(0,0,0,0)!important;white-space:nowrap!important;border:0!important}
+#report-dialog[open]{width:min(560px,calc(100% - 32px));max-height:calc(100vh - 32px);border-radius:20px;overflow:hidden}
+#report-dialog #report-detail{width:100%;height:100%;min-height:0}
+#report-dialog .report-dialog-body{display:flex;flex-direction:column;min-width:0;min-height:0;gap:0}
+#report-dialog .report-modal-head{flex:none;align-items:center;padding:16px 20px 13px;border-bottom:1px solid var(--line)}
+#report-dialog .report-category-icon{background:var(--modal-icon-bg);color:var(--modal-icon-ink)}
+#report-dialog .report-category-icon svg,#report-dialog .report-field-heading svg,#report-dialog .report-reply-actions svg,#report-dialog #delete-report svg{width:18px;height:18px;fill:currentColor;flex:none}
+#report-dialog .report-title-line{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
+#report-dialog .report-title-line h2{margin:0;font-size:19px;text-transform:capitalize}
+#report-dialog .report-header-meta{display:flex;align-items:center;gap:8px;flex-wrap:wrap;color:var(--muted);font-size:12px;line-height:1.4}
+#report-dialog .report-header-meta time{flex-basis:100%}
+#report-dialog .report-copy-button{min-width:44px;min-height:44px;padding:6px 8px;border:0;border-radius:8px;background:transparent;color:var(--accent);font-size:12px;font-weight:750}
+#report-dialog .report-dialog-scroll{display:grid;align-content:start;gap:12px;padding:14px 18px;scrollbar-width:thin;scrollbar-color:var(--muted) transparent}
+#report-dialog .report-section-title{margin:0 0 11px;color:var(--text);font-size:14px}
+#report-dialog .report-description{line-height:1.55}
+#report-dialog .report-message{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;color:var(--text)}
+#report-dialog .report-tags{display:flex;flex-wrap:wrap;gap:7px;margin-top:12px}
+#report-dialog .report-tag{display:inline-flex;align-items:center;min-height:28px;max-width:100%;padding:5px 9px;border:1px solid var(--line);border-radius:999px;background:var(--surface);color:var(--muted);font-size:11px;overflow-wrap:anywhere}
+#report-dialog .report-attachment-links{margin-top:10px}
+#report-dialog .report-attachment-link{display:inline-flex;align-items:center;min-height:44px;color:var(--accent);font-weight:700;text-decoration:underline;text-underline-offset:2px}
+#report-dialog .report-description details{margin-top:12px;border-top:1px solid var(--line);padding-top:10px}
+#report-dialog .report-description summary{min-height:44px;display:flex;align-items:center;color:var(--muted);font-size:12px;font-weight:700;cursor:pointer}
+#report-dialog .report-description details pre{max-height:none;margin:6px 0 0;overflow:visible;white-space:pre-wrap;overflow-wrap:anywhere;color:var(--muted);font-size:11px}
+#report-dialog .report-status-card{padding:13px}
+#report-dialog .report-status-segments{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+#report-dialog .report-status-segments button{min-width:0;min-height:44px;padding:7px 5px;border:1px solid var(--line);border-radius:10px;background:var(--surface);color:var(--muted);font-size:12px;font-weight:700;overflow-wrap:anywhere}
+#report-dialog .report-status-segments button.selected{border-color:var(--modal-accent);background:var(--modal-note-bg);color:var(--modal-note-ink)}
+#report-dialog .report-status-chip{display:inline-flex;align-items:center;min-height:24px;padding:3px 9px;border-radius:999px;background:var(--dashboard-neutral-bg);color:var(--dashboard-neutral);font-size:11px;font-weight:750}
+#report-dialog .report-status-chip.status-new{background:var(--dashboard-warn-bg);color:var(--dashboard-warn)}
+#report-dialog .report-status-chip.status-seen,#report-dialog .report-status-chip.status-in_progress{background:var(--dashboard-blue-bg);color:var(--dashboard-blue)}
+#report-dialog .report-status-chip.status-resolved{background:var(--dashboard-green-bg);color:var(--dashboard-green)}
+#report-dialog .report-field-heading{display:flex;align-items:flex-start;gap:10px;margin-bottom:11px;color:var(--modal-accent)}
+#report-dialog .report-field-heading svg{margin-top:1px}
+#report-dialog .report-field-heading h3{margin:0;color:var(--text);font-size:13px}
+#report-dialog .report-field-heading p{margin:4px 0 0;color:var(--muted);font-size:12px;font-weight:400;line-height:1.45}
+#report-dialog .modal-field textarea{min-height:82px;max-height:160px;resize:none;overflow-y:hidden}
+#report-dialog .report-field-footer{display:flex;align-items:flex-start;justify-content:space-between;gap:8px;flex-wrap:wrap}
+#report-dialog .report-counter{margin-left:auto;color:var(--muted);font-size:11px;font-weight:500}
+#report-dialog .report-reply-status{margin:10px 0 0;color:var(--dashboard-green);font-size:12px;line-height:1.4}
+#report-dialog .report-reply-actions{display:flex;justify-content:flex-end;margin-top:9px}
+#report-dialog .report-reply-actions .btn{min-width:120px}
+#report-dialog .btn-danger-outline{border-color:var(--dashboard-danger);background:transparent;color:var(--dashboard-danger)}
+#report-dialog .report-spinner{width:15px;height:15px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:report-spin 700ms linear infinite}
+@keyframes report-spin{to{transform:rotate(360deg)}}
+#report-dialog .detail-actions{flex:none;justify-content:space-between;align-items:center;gap:9px;margin:0;padding:12px 18px max(12px,env(safe-area-inset-bottom));border-top:1px solid var(--line);background:var(--surface)}
+#report-dialog .report-footer-right{display:flex;align-items:center;justify-content:flex-end;gap:8px;flex-wrap:wrap}
+#report-dialog .report-dirty{display:inline-flex;align-items:center;gap:6px;margin-right:4px;color:var(--dashboard-warn);font-size:11px;font-weight:700}
+#report-dialog .report-dirty i{width:7px;height:7px;border-radius:50%;background:currentColor}
+#report-dialog button:focus-visible,#report-dialog textarea:focus-visible{outline:3px solid var(--modal-accent);outline-offset:2px}
+@media(max-width:519px){
+  #report-dialog[open]{inset:auto 0 0;width:100%;max-width:none;max-height:90vh;max-height:90dvh;margin:0;border-radius:20px 20px 0 0}
+  #report-dialog .report-modal-head{gap:10px;padding:13px 14px 10px}
+  #report-dialog .report-category-icon{width:40px;height:40px}
+  #report-dialog .report-title-line h2{font-size:17px}
+  #report-dialog .report-header-meta time{flex-basis:auto}
+  #report-dialog .report-dialog-scroll{padding:12px 12px 14px}
+  #report-dialog .detail-actions{padding:10px 12px max(12px,env(safe-area-inset-bottom))}
+  #report-dialog .report-footer-right{flex:1}
+  #report-dialog .report-footer-right .btn{flex:1}
+  #report-dialog .report-dirty{flex-basis:100%;justify-content:flex-end;margin:0}
+  #report-dialog .report-status-segments{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media(prefers-reduced-motion:reduce){#report-dialog .report-spinner{animation:none}}

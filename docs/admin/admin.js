@@ -8,6 +8,7 @@ const shortDate = (value) => value ? new Date(value).toLocaleDateString() : '—
 const modalReturnFocus = new WeakMap();
 let confirmDialogResolve = null;
 let appInfoSheetTrigger = null;
+let reportEditing = null;
 const esc = (value) => String(value ?? '').replace(/[&<>"']/g, (c) => ({
   '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
 }[c]));
@@ -61,17 +62,48 @@ function showAdminModal(dialog, focusTarget = null, returnTarget = document.acti
   });
 }
 
-function closeAdminModal(dialog) {
-  if (dialog?.dataset.saving === 'true' || !dialog?.open) return false;
+function reportHasUnsavedChanges(dialog) {
+  if (!dialog?.open || !reportEditing) return false;
+  return $('#detail-status')?.value !== reportEditing.status || $('#detail-notes')?.value !== reportEditing.notes;
+}
+
+async function requestReportClose(dialog) {
+  if (dialog?.dataset.saving === 'true' || dialog?.dataset.confirmingDiscard === 'true' || !dialog?.open) return false;
+  if (reportHasUnsavedChanges(dialog)) {
+    dialog.dataset.confirmingDiscard = 'true';
+    let discard = false;
+    try {
+      discard = await confirmAdminAction({
+        title: 'Discard changes?',
+        message: 'Your status or admin note changes have not been saved.',
+        confirmLabel: 'Discard',
+        cancelLabel: 'Keep editing',
+      });
+    } finally {
+      delete dialog.dataset.confirmingDiscard;
+    }
+    if (!discard || !dialog.open) return false;
+  }
   dialog.close();
   return true;
 }
 
-function confirmAdminAction({ title, message, confirmLabel = 'Confirm' }) {
+function closeAdminModal(dialog) {
+  if (dialog?.dataset.saving === 'true' || !dialog?.open) return false;
+  if (dialog.id === 'report-dialog' && reportHasUnsavedChanges(dialog)) {
+    void requestReportClose(dialog);
+    return false;
+  }
+  dialog.close();
+  return true;
+}
+
+function confirmAdminAction({ title, message, confirmLabel = 'Confirm', cancelLabel = 'Cancel' }) {
   const dialog = $('#confirm-dialog');
   $('#confirm-dialog-title').textContent = title;
   $('#confirm-dialog-message').textContent = message;
   $('#confirm-dialog-accept').textContent = confirmLabel;
+  $('#confirm-dialog-cancel').textContent = cancelLabel;
   return new Promise((resolve) => {
     confirmDialogResolve = resolve;
     showAdminModal(dialog, '#confirm-dialog-cancel');
@@ -81,7 +113,10 @@ function confirmAdminAction({ title, message, confirmLabel = 'Confirm' }) {
 function setupAdminDialogs() {
   document.querySelectorAll('dialog.modal').forEach((dialog) => {
     dialog.addEventListener('cancel', (event) => {
-      if (dialog.dataset.saving === 'true') event.preventDefault();
+      if (dialog.dataset.saving === 'true' || dialog.id === 'report-dialog') {
+        event.preventDefault();
+        if (dialog.id === 'report-dialog') closeAdminModal(dialog);
+      }
     });
     dialog.addEventListener('click', (event) => {
       if (event.target !== dialog || dialog.dataset.saving === 'true') return;
@@ -559,82 +594,171 @@ async function deleteReportAttachments(reportIds, all) {
 async function openReport(id, trigger = document.activeElement) {
   const report = reports.find((item) => item.id === id); if (!report) return;
   const reporter = users.find((item) => item.id === report.user_id);
+  const reporterEmail = reporter?.email ?? report.reporter_email ?? 'Guest';
   const context = JSON.stringify(report.context ?? {}, null, 2);
+  const reportDate = new Date(report.created_at);
+  const dateLabel = `${reportDate.toLocaleDateString(undefined, { day: '2-digit', month: 'short', year: 'numeric' })} · ${reportDate.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}`;
+  const fileName = (path) => {
+    if (!path) return '';
+    const rawName = String(path).split('/').pop() || String(path);
+    try { return decodeURIComponent(rawName); } catch (_) { return rawName; }
+  };
   let screenshotLink = '';
   if (report.screenshot_file_path) {
     try {
       const { data, error } = await client.storage.from('report-files')
         .createSignedUrl(report.screenshot_file_path, 3600);
       if (!error && data?.signedUrl) {
-        screenshotLink = `<p><a href="${esc(data.signedUrl)}" target="_blank" rel="noopener">View attached screenshot</a></p>`;
+        screenshotLink = `<a class="report-attachment-link" href="${esc(data.signedUrl)}" target="_blank" rel="noopener">View attached screenshot</a>`;
       }
     } catch (_) {}
   }
+  const attachments = [
+    report.source_file_path && `<span class="report-tag">Source: ${esc(fileName(report.source_file_path))}</span>`,
+    report.output_file_path && `<span class="report-tag">Output: ${esc(fileName(report.output_file_path))}</span>`,
+    report.screenshot_file_path && `<span class="report-tag">Screenshot: ${esc(fileName(report.screenshot_file_path))}</span>`,
+    report.app_version && `<span class="report-tag">App ${esc(report.app_version)}</span>`,
+    report.platform && `<span class="report-tag">${esc(report.platform)}</span>`,
+    report.device_info && `<span class="report-tag">${esc(report.device_info)}</span>`,
+  ].filter(Boolean).join('');
   const replyHelp = report.user_id
-    ? '<small class="muted">This reply appears only in this reporter’s in-app Announcements.</small>'
-    : '<small class="muted">This guest report has no account recipient, so a private in-app reply cannot be sent.</small>';
-  $('#report-detail').innerHTML = `<div class="modal-bar" aria-hidden="true"></div><div class="modal-body report-dialog-body"><header class="modal-head"><div class="modal-head-icon" aria-hidden="true">!</div><div class="modal-title-block"><h2 id="report-dialog-title">${esc(report.area.replaceAll('_', ' '))}</h2><p class="modal-subtitle">${esc(reporter?.email ?? report.reporter_email ?? 'Guest')} · ${esc(date(report.created_at))}</p></div><button class="modal-x" type="button" data-modal-close aria-label="Close">×</button></header><div class="report-dialog-scroll"><div class="modal-card report-meta"><div class="kv"><span>App version</span><b>${esc(report.app_version || 'Unknown')}</b></div><div class="kv"><span>Device</span><b>${esc(report.platform || report.device_info || 'Not provided')}</b></div></div><section class="modal-card report-description"><p>${esc(report.description)}</p>${screenshotLink}<details><summary>Technical context</summary><pre>${esc(context)}</pre></details></section><label class="modal-field">Status<select id="detail-status"><option value="new">New</option><option value="seen">Seen</option><option value="in_progress">In progress</option><option value="resolved">Resolved</option></select></label><label class="modal-field">Admin notes<textarea id="detail-notes" rows="4" maxlength="8000" placeholder="Internal notes for the admin team">${esc(report.admin_note)}</textarea></label><label class="modal-field">Reply to user<textarea id="detail-reply" rows="4" maxlength="8000" placeholder="Write a private reply for the reporter" ${report.user_id ? '' : 'disabled'}>${esc(report.admin_reply)}</textarea><small class="modal-hint">${replyHelp}</small><small id="report-reply-status" class="muted" role="status" hidden></small></label><p id="report-save-error" class="modal-error" role="alert" hidden></p></div><footer class="modal-actions detail-actions"><button id="send-report-reply" class="btn btn-ghost" type="button" ${report.user_id && String(report.admin_reply ?? '').trim() ? '' : 'disabled'}>Send reply</button><button id="save-report" class="btn btn-primary" type="button">Save report</button><button id="delete-report" class="btn btn-danger" type="button">Delete report</button></footer></div>`;
+    ? 'Appears in the reporter’s in-app Announcements.'
+    : 'Appears in the reporter’s in-app Announcements. Guest reports do not have an account recipient.';
+  reportEditing = { id: report.id, status: report.status, notes: report.admin_note ?? '' };
+  $('#report-detail').innerHTML = `<div class="modal-bar" aria-hidden="true"></div><div class="report-dialog-body"><header class="modal-head report-modal-head"><div class="modal-head-icon report-category-icon" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M4 1.5A1.5 1.5 0 0 0 2.5 3v10A1.5 1.5 0 0 0 4 14.5h8a1.5 1.5 0 0 0 1.5-1.5V5l-4-3.5zM9 2.6 12.4 5H9zM5 7h6v1H5zm0 2.5h6v1H5z"/></svg></div><div class="modal-title-block"><div class="report-title-line"><h2 id="report-dialog-title">${esc(String(report.area || 'other').replaceAll('_', ' '))}</h2><span id="report-status-chip" class="report-status-chip">${esc(statusText(report.status))}</span></div><div class="report-header-meta"><span id="report-reporter-email">${esc(reporterEmail)}</span><button id="report-copy-email" class="report-copy-button" type="button" aria-label="Copy reporter email">Copy</button><time datetime="${esc(report.created_at)}">${esc(dateLabel)}</time></div></div><button class="modal-x report-close-x" type="button" data-modal-close aria-label="Close report details">×</button></header><div class="report-dialog-scroll"><section class="modal-card report-description"><h3 class="report-section-title">Report</h3><p class="report-message">${esc(report.description || '')}</p>${attachments ? `<div class="report-tags">${attachments}</div>` : ''}${screenshotLink ? `<div class="report-attachment-links">${screenshotLink}</div>` : ''}<details><summary>Technical context</summary><pre>${esc(context)}</pre></details></section><section class="modal-card report-control-card report-status-card"><h3 class="report-section-title">Status</h3><select id="detail-status" class="visually-hidden" aria-label="Report status"><option value="new">New</option><option value="seen">Seen</option><option value="in_progress">In progress</option><option value="resolved">Resolved</option></select><div id="detail-status-buttons" class="report-status-segments" role="group" aria-label="Set report status"><button type="button" data-status="new" aria-pressed="false">New</button><button type="button" data-status="seen" aria-pressed="false">Seen</button><button type="button" data-status="in_progress" aria-pressed="false">In progress</button><button type="button" data-status="resolved" aria-pressed="false">Resolved</button></div></section><section class="modal-card report-control-card"><header class="report-field-heading"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0a5 5 0 0 0-5 5v2.1c-.6.5-1 1.2-1 2V14a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V9.1c0-.8-.4-1.5-1-2V5a5 5 0 0 0-5-5m-3 5a3 3 0 1 1 6 0v2H5zm1 5h4v1H6z"/></svg><div><h3>Admin notes</h3><p>Private. Only admins can see this.</p></div></header><label class="modal-field" for="detail-notes"><span class="visually-hidden">Admin notes</span><textarea id="detail-notes" rows="3" maxlength="8000" placeholder="Internal notes for the admin team">${esc(report.admin_note)}</textarea><span class="report-field-footer"><small class="report-counter" id="report-notes-count">0 / 8000</small><small id="report-save-error" class="modal-error" role="alert" hidden></small></span></label></section><section class="modal-card report-control-card"><header class="report-field-heading"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M1 1.5 15 8 1 14.5l2.2-5.7L10 8 3.2 7.2z"/></svg><div><h3>Reply to user</h3><p>${esc(replyHelp)}</p></div></header><label class="modal-field" for="detail-reply"><span class="visually-hidden">Reply to user</span><textarea id="detail-reply" rows="3" maxlength="8000" placeholder="Write a private reply for the reporter" ${report.user_id ? '' : 'disabled'}>${esc(report.admin_reply)}</textarea><span class="report-field-footer"><small class="report-counter" id="report-reply-count">0 / 8000</small><small id="report-reply-error" class="modal-error" role="alert" hidden></small></span></label>${!report.user_id ? '<p class="modal-hint report-guest-hint">Guest reports have no account recipient, so a private in-app reply cannot be sent.</p>' : ''}<p id="report-reply-status" class="report-reply-status" role="status" hidden></p><div class="report-reply-actions"><button id="send-report-reply" class="btn btn-ghost" type="button" ${report.user_id && String(report.admin_reply ?? '').trim() ? '' : 'disabled'}><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M1 1.5 15 8 1 14.5l2.2-5.7L10 8 3.2 7.2z"/></svg><span>Send reply</span></button></div></section></div><footer class="modal-actions detail-actions"><button id="delete-report" class="btn btn-danger-outline" type="button"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5.5 5.5v7m5-7v7M2 3.5h12m-9.5 0 .5-2h5l.5 2m-8 0 .7 11h8.6l.7-11"/></svg><span>Delete report</span></button><div class="report-footer-right"><span id="report-dirty" class="report-dirty" hidden><i aria-hidden="true"></i>Unsaved changes</span><button id="report-close" class="btn btn-ghost" type="button" data-modal-close>Close</button><button id="save-report" class="btn btn-primary" type="button" disabled><span>Save report</span></button></div></footer></div>`;
   $('#detail-status').value = report.status;
-  showAdminModal($('#report-dialog'), '#detail-status', trigger);
+  const statusNames = { new: 'New', seen: 'Seen', in_progress: 'In progress', resolved: 'Resolved' };
+  const syncStatus = () => {
+    const value = $('#detail-status').value;
+    $$('#detail-status-buttons [data-status]').forEach((button) => {
+      const selected = button.dataset.status === value;
+      button.setAttribute('aria-pressed', String(selected));
+      button.classList.toggle('selected', selected);
+    });
+    const chip = $('#report-status-chip');
+    chip.textContent = statusNames[value] ?? statusText(value);
+    chip.className = `report-status-chip status-${value}`;
+  };
+  const resizeTextarea = (textarea) => {
+    textarea.style.height = 'auto';
+    textarea.style.height = `${Math.min(textarea.scrollHeight, 160)}px`;
+    textarea.style.overflowY = textarea.scrollHeight > 160 ? 'auto' : 'hidden';
+  };
+  const updateCounters = () => {
+    $('#report-notes-count').textContent = `${$('#detail-notes').value.length} / 8000`;
+    $('#report-reply-count').textContent = `${$('#detail-reply').value.length} / 8000`;
+  };
+  const updateDirty = () => {
+    const dirty = reportHasUnsavedChanges($('#report-dialog'));
+    $('#report-dirty').hidden = !dirty;
+    $('#save-report').disabled = !dirty || $('#report-dialog').dataset.saving === 'true';
+  };
+  syncStatus();
+  updateCounters();
+  [$('#detail-notes'), $('#detail-reply')].forEach(resizeTextarea);
+  showAdminModal($('#report-dialog'), '#detail-status-buttons button', trigger);
+  $('#detail-status-buttons').addEventListener('click', (event) => {
+    const button = event.target.closest('[data-status]');
+    if (!button) return;
+    $('#detail-status').value = button.dataset.status;
+    syncStatus();
+    updateDirty();
+  });
+  $('#detail-notes').addEventListener('input', () => { resizeTextarea($('#detail-notes')); updateCounters(); updateDirty(); });
   $('#detail-reply').addEventListener('input', () => {
+    resizeTextarea($('#detail-reply'));
+    updateCounters();
     $('#send-report-reply').disabled = !report.user_id || !$('#detail-reply').value.trim();
     const statusNode = $('#report-reply-status');
     statusNode.textContent = 'Reply not sent yet.';
     statusNode.hidden = !$('#detail-reply').value.trim();
   });
+  $('#report-copy-email').addEventListener('click', async (event) => {
+    const button = event.currentTarget;
+    try {
+      await navigator.clipboard.writeText(reporterEmail);
+      button.textContent = 'Copied';
+      window.setTimeout(() => { if (button.isConnected) button.textContent = 'Copy'; }, 1500);
+    } catch (_) {
+      button.textContent = 'Unavailable';
+      window.setTimeout(() => { if (button.isConnected) button.textContent = 'Copy'; }, 1500);
+    }
+  });
   $('#send-report-reply').addEventListener('click', async () => {
     const reply = $('#detail-reply').value.trim();
     if (!report.user_id || !reply) return;
     const button = $('#send-report-reply');
+    const errorNode = $('#report-reply-error');
+    errorNode.hidden = true;
     button.disabled = true;
-    button.textContent = 'Sending…';
+    button.classList.add('is-loading');
+    button.innerHTML = '<span class="report-spinner" aria-hidden="true"></span><span>Sending…</span>';
     const dialog = $('#report-dialog');
     dialog.dataset.saving = 'true';
     let error;
     try { ({ error } = await client.rpc('admin_send_problem_report_reply', { p_report_id: report.id, p_admin_reply: reply })); }
     catch (requestError) { error = requestError; }
-    finally { delete dialog.dataset.saving; }
+    finally { delete dialog.dataset.saving; button.classList.remove('is-loading'); }
     if (error) {
-      const errorNode = $('#report-save-error');
       errorNode.textContent = error.message;
       errorNode.hidden = false;
-      button.disabled = false;
-      button.textContent = 'Send reply';
+      button.innerHTML = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M1 1.5 15 8 1 14.5l2.2-5.7L10 8 3.2 7.2z"/></svg><span>Send reply</span>';
+      button.disabled = !$('#detail-reply').value.trim();
       return;
     }
     report.admin_reply = reply;
     const statusNode = $('#report-reply-status');
     statusNode.textContent = 'Reply sent to this user’s Announcements.';
     statusNode.hidden = false;
-    button.textContent = 'Reply sent';
+    button.innerHTML = '<span>Sent ✓</span>';
+    button.disabled = true;
+    window.setTimeout(() => {
+      if (!button.isConnected) return;
+      button.innerHTML = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M1 1.5 15 8 1 14.5l2.2-5.7L10 8 3.2 7.2z"/></svg><span>Send reply</span>';
+      button.disabled = !$('#detail-reply').value.trim();
+    }, 2000);
   });
   $('#save-report').addEventListener('click', async (event) => {
     const button = event.currentTarget;
     const dialog = $('#report-dialog');
-    dialog.dataset.saving = 'true'; button.disabled = true; button.textContent = 'Saving…';
+    const errorNode = $('#report-save-error');
+    errorNode.hidden = true;
+    dialog.dataset.saving = 'true';
+    button.disabled = true;
+    button.innerHTML = '<span class="report-spinner" aria-hidden="true"></span><span>Saving…</span>';
     let error;
     try { ({ error } = await client.rpc('admin_save_problem_report', { p_report_id: report.id, p_status: $('#detail-status').value, p_admin_note: $('#detail-notes').value, p_admin_reply: report.admin_reply ?? '' })); }
     catch (requestError) { error = requestError; }
-    finally { delete dialog.dataset.saving; button.disabled = false; button.textContent = 'Save report'; }
+    finally { delete dialog.dataset.saving; }
     if (error) {
-      const errorNode = $('#report-save-error');
       errorNode.textContent = error.message;
       errorNode.hidden = false;
+      button.innerHTML = '<span>Save report</span>';
+      updateDirty();
       return;
     }
-    closeAdminModal($('#report-dialog')); await refreshData();
+    report.status = $('#detail-status').value;
+    report.admin_note = $('#detail-notes').value;
+    reportEditing = { id: report.id, status: report.status, notes: report.admin_note };
+    updateDirty();
+    button.innerHTML = '<span>Saved ✓</span>';
+    button.disabled = true;
+    await refreshData();
+    window.setTimeout(() => { if (button.isConnected) button.innerHTML = '<span>Save report</span>'; }, 2000);
   });
   $('#delete-report').addEventListener('click', async () => {
-    const title = report.area.replaceAll('_', ' ');
     const dialog = $('#report-dialog');
     const button = $('#delete-report');
-    const originalLabel = button.textContent;
+    const originalLabel = button.innerHTML;
     const deleted = await deleteProblemReports([report.id], {
-      confirmMessage: `Delete this ${title} report permanently? This action will be recorded in the audit log.`,
-      onConfirmed: () => { dialog.dataset.saving = 'true'; button.disabled = true; button.textContent = 'Deleting…'; },
-      onFinished: () => { delete dialog.dataset.saving; button.disabled = false; button.textContent = originalLabel; },
+      confirmMessage: 'Delete this report? This can’t be undone.',
+      onConfirmed: () => { dialog.dataset.saving = 'true'; button.disabled = true; button.innerHTML = '<span class="report-spinner" aria-hidden="true"></span><span>Deleting…</span>'; },
+      onFinished: () => { delete dialog.dataset.saving; button.disabled = false; button.innerHTML = originalLabel; },
     });
-    if (deleted) closeAdminModal($('#report-dialog'));
+    if (deleted) {
+      reportEditing = null;
+      dialog.close();
+    }
   });
 }
 
