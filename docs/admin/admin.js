@@ -1,4 +1,4 @@
-import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
+import { createClient } from './supabase-client.js';
 import { supabaseConfig } from './config.js';
 
 const $ = (selector) => document.querySelector(selector);
