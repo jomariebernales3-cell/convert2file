@@ -132,12 +132,7 @@ function setTheme(choice) {
 
 function setSidebarCollapsed(collapsed) {
   const portal = $('#portal');
-  const toggle = $('#sidebar-toggle');
   portal.classList.toggle('sidebar-collapsed', collapsed);
-  toggle.setAttribute('aria-expanded', String(!collapsed));
-  toggle.setAttribute('aria-label', collapsed ? 'Expand sidebar' : 'Collapse sidebar');
-  toggle.title = collapsed ? 'Expand sidebar' : 'Collapse sidebar';
-  toggle.querySelector('span').textContent = collapsed ? '›' : '‹';
   $$('.sidebar .nav').forEach((item) => { item.title = item.querySelector('span:not(.report-notification)')?.textContent?.trim() || ''; });
   try { localStorage.setItem('c2f-admin-sidebar-collapsed', String(collapsed)); } catch (_) {}
 }
@@ -1019,7 +1014,6 @@ async function init() {
   sidebar.addEventListener('focusout', (event) => {
     if (desktopSidebar.matches && !sidebar.contains(event.relatedTarget) && !sidebar.matches(':hover')) setSidebarCollapsed(true);
   });
-  $('#sidebar-toggle').addEventListener('click', () => setSidebarCollapsed(!$('#portal').classList.contains('sidebar-collapsed')));
   $('#mobile-sidebar-toggle').addEventListener('click', () => setMobileSidebarOpen(!$('#portal').classList.contains('mobile-sidebar-open')));
   $('#mobile-sidebar-backdrop').addEventListener('click', () => setMobileSidebarOpen(false));
   document.addEventListener('keydown', (event) => {
